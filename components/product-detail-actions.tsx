@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, Heart, Minus, Plus, ShoppingBag } from "lucide-react";
-import type { Product } from "@/data/products";
+import type { Product } from "@/types/product";
 import { useCart } from "@/lib/cart-context";
 
 export function ProductDetailActions({ product }: { product: Product }) {

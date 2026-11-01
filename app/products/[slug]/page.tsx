@@ -1,21 +1,83 @@
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ArrowLeft, Check, Heart, ShieldCheck, Truck } from "lucide-react";
-import { products, formatPrice } from "@/data/products";
 import { ProductDetailActions } from "@/components/product-detail-actions";
 import { ProductCard } from "@/components/product-card";
+import { prisma } from "@/lib/prisma";
+import type { Product } from "@/types/product";
+import { formatPrice } from "@/lib/format-price";
+import { notFound } from "next/navigation";
 
-export function generateStaticParams() {
-  return products.map((product) => ({ slug: product.slug }));
-}
+
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const product = products.find((item) => item.slug === slug);
-  if (!product) notFound();
+  
+    // Find the requested product in the database.
+  const productRecord = await prisma.product.findUnique({
+    where: { slug },
+    include: {
+      category: {
+        select: {
+          name: true,
+          slug: true,
+        },
+      },
+    },
+  });
 
-  const related = products.filter((item) => item.category === product.category && item.id !== product.id).slice(0, 3);
+  if (!productRecord) {
+    notFound();
+  }
+
+  // Convert the database record into our shared Product type.
+  const product: Product = {
+    id: productRecord.id,
+    slug: productRecord.slug,
+    name: productRecord.name,
+    category: productRecord.category.name,
+    price: Number(productRecord.price),
+    oldPrice:
+      productRecord.oldPrice !== null
+        ? Number(productRecord.oldPrice)
+        : undefined,
+    rating: productRecord.rating,
+    reviews: productRecord.reviews,
+    badge: productRecord.badge ?? undefined,
+    image: productRecord.image,
+    description: productRecord.description,
+    details: productRecord.details,
+    stockQuantity: productRecord.stockQuantity,
+  };
+
+  // Find other products in the same category.
+  const relatedRecords = await prisma.product.findMany({
+    where: {
+      categoryId: productRecord.categoryId,
+      id: { not: productRecord.id },
+    },
+    take: 3,
+  });
+
+  const related: Product[] = relatedRecords.map((item) => ({
+    id: item.id,
+    slug: item.slug,
+    name: item.name,
+    category: productRecord.category.name,
+    price: Number(item.price),
+    oldPrice:
+      item.oldPrice !== null
+        ? Number(item.oldPrice)
+        : undefined,
+    rating: item.rating,
+    reviews: item.reviews,
+    badge: item.badge ?? undefined,
+    image: item.image,
+    description: item.description,
+    details: item.details,
+    stockQuantity: item.stockQuantity,
+  }));
+
 
   return (
     <main id="main-content">

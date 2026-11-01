@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Plus, Star } from "lucide-react";
-import type { Product } from "@/data/products";
-import { formatPrice } from "@/data/products";
+import type { Product } from "@/types/product";
+import { formatPrice } from "@/lib/format-price";
 import { useCart } from "@/lib/cart-context";
 
 export function ProductCard({ product }: { product: Product }) {

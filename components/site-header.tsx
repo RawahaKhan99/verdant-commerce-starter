@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { Search, ShoppingBag, X, Plus, Minus, Trash2, Menu, Leaf } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
-import { formatPrice, products } from "@/data/products";
+import type { Product } from "@/types/product";
+import { formatPrice } from "@/lib/format-price";
+import { useEffect } from "react";
 
 export function SiteHeader() {
   const [cartOpen, setCartOpen] = useState(false);
@@ -12,7 +14,31 @@ export function SiteHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { items, itemCount, subtotal, updateQuantity, removeItem } = useCart();
-  const searchResults = query.trim() ? products.filter((product) => `${product.name} ${product.category}`.toLowerCase().includes(query.toLowerCase())).slice(0, 4) : [];
+
+  const [products, setProducts] = useState<Product[]>([]);
+
+    useEffect(() => {
+      async function fetchProducts() {
+        try {
+          const response = await fetch("/api/products");
+
+          if (!response.ok) {
+            throw new Error("Failed to fetch products.");
+          }
+
+          const data: { products: Product[] } = await response.json();
+
+          setProducts(data.products);
+        } catch (error) {
+          console.error("Header product search error:", error);
+        }
+      }
+
+      fetchProducts();
+    }, []);
+    
+    const searchResults = query.trim() ? products.filter((product) => `${product.name} ${product.category}`.toLowerCase().includes(query.toLowerCase())).slice(0, 4) : [];
+
 
   return (
     <>

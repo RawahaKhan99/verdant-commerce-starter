@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Check, Leaf, PackageCheck, ShieldCheck, Truck } from "lucide-react";
-import { products, categories } from "@/data/products";
+import type { Product } from "@/types/product";
 import { ProductCard } from "@/components/product-card";
 
 export function Storefront() {
@@ -12,12 +12,52 @@ export function Storefront() {
   const [search, setSearch] = useState("");
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterMessage, setNewsletterMessage] = useState("");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const visibleProducts = useMemo(() => products.filter((product) => {
-    const categoryMatch = activeCategory === "All products" || product.category === activeCategory;
-    const searchMatch = `${product.name} ${product.category} ${product.description}`.toLowerCase().includes(search.toLowerCase());
-    return categoryMatch && searchMatch;
-  }), [activeCategory, search]);
+  useEffect(() => {
+    async function fetchProducts() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const response = await fetch("/api/products");
+
+        if (!response.ok) {
+          throw new Error("Failed to fetch products.");
+        }
+
+        const data: { products: Product[] } = await response.json();
+
+        setProducts(data.products);
+      } catch (err) {
+        console.error("Product fetching error:", err);
+        setError("Unable to load products. Please try again.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchProducts();
+  }, []);
+
+    const categories = [
+      "All products",
+      ...Array.from(new Set(products.map((product) => product.category))),
+    ];
+
+    const visibleProducts = useMemo(() => products.filter((product) => {
+      const categoryMatch =
+        activeCategory === "All products" ||
+        product.category === activeCategory;
+
+      const searchMatch = `${product.name} ${product.category} ${product.description}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+
+      return categoryMatch && searchMatch;
+    }), [products, activeCategory, search]);
 
   return (
     <main id="main-content">
@@ -62,10 +102,21 @@ export function Storefront() {
           <nav className="category-row" id="collections" aria-label="Filter products by category">
             {categories.map((category) => <button key={category} className={`category-pill ${activeCategory === category ? "active" : ""}`} aria-pressed={activeCategory === category} onClick={() => setActiveCategory(category)}>{category}</button>)}
           </nav>
-          <div className="product-grid">
-            {visibleProducts.length ? visibleProducts.map((product) => <ProductCard key={product.id} product={product} />) :
-              <div className="empty-results"><h3>Nothing in this corner just yet.</h3><p>Try another search or category.</p><button className="button-secondary" onClick={() => { setSearch(""); setActiveCategory("All products"); }}>Show all products</button></div>}
-          </div>
+
+          {loading ? (
+            <p>Loading products...</p>
+          ) : error ? (
+            <p role="alert">{error}</p>
+          ) : visibleProducts.length > 0 ? (
+            <div className="product-grid">
+              {visibleProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          ) : (
+            <p>No products found.</p>
+          )}
+          
         </div>
       </section>
 

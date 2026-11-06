@@ -121,7 +121,13 @@ export function SiteHeader() {
           {items.length > 0 && <div className="drawer-footer">
             <div className="subtotal-row"><span>Subtotal</span><span>{formatPrice(subtotal)}</span></div>
             <p className="drawer-note">Shipping and payment options are calculated at checkout. This demo cart does not place real orders.</p>
-            <button className="button-primary" onClick={() => { setCartOpen(false); alert("Checkout is a demo placeholder. Backend and secure payment integration will be added in a later phase."); }}>Continue to checkout <span aria-hidden="true">→</span></button>
+            <Link
+              href="/checkout"
+              className="button-primary"
+              onClick={() => setCartOpen(false)}
+            >
+              Continue to checkout <span aria-hidden="true">→</span>
+            </Link>
           </div>}
         </aside>
       </div>}

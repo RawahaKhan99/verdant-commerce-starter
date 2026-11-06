@@ -8,6 +8,27 @@ datasource db {
   provider = "postgresql"
 }
 
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  COD
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
 model Category {
   id        String    @id @default(cuid())
   name      String    @unique
@@ -18,22 +39,83 @@ model Category {
 }
 
 model Product {
-  id            String   @id @default(cuid())
-  slug          String   @unique
+  id            String      @id @default(cuid())
+  slug          String      @unique
   name          String
   categoryId    String
-  category      Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  price         Decimal  @db.Decimal(10, 2)
-  oldPrice      Decimal? @db.Decimal(10, 2)
-  rating        Float    @default(0)
-  reviews       Int      @default(0)
+  category      Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  price         Decimal     @db.Decimal(10, 2)
+  oldPrice      Decimal?    @db.Decimal(10, 2)
+  rating        Float       @default(0)
+  reviews       Int         @default(0)
   badge         String?
   image         String
   description   String
   details       String[]
-  stockQuantity Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  stockQuantity Int         @default(0)
+  orderItems    OrderItem[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 
   @@index([categoryId])
+}
+
+model Order {
+  id                   String        @id @default(cuid())
+  orderNumber          String        @unique
+
+  // Customer information
+  customerName         String
+  customerEmail        String?
+  customerPhone        String
+
+  // Delivery information
+  addressLine1         String
+  addressLine2         String?
+  city                 String
+  province             String
+  postalCode           String?
+  deliveryInstructions String?
+
+  // Financial information
+  subtotal             Decimal       @db.Decimal(10, 2)
+  deliveryFee          Decimal       @default(0) @db.Decimal(10, 2)
+  total                Decimal       @db.Decimal(10, 2)
+  currency             String        @default("PKR")
+
+  // Order and payment information
+  status               OrderStatus   @default(PENDING)
+  paymentMethod        PaymentMethod @default(COD)
+  paymentStatus        PaymentStatus @default(PENDING)
+
+  items                OrderItem[]
+
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@index([createdAt])
+  @@index([status])
+  @@index([customerPhone])
+}
+
+model OrderItem {
+  id          String   @id @default(cuid())
+
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  // Product information captured at purchase time
+  productName String
+  productSlug String
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  quantity    Int
+  lineTotal   Decimal  @db.Decimal(10, 2)
+
+  createdAt   DateTime @default(now())
+
+  @@index([orderId])
+  @@index([productId])
 }

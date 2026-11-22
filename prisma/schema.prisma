@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client"
   output   = "../app/generated/prisma"
@@ -56,18 +55,19 @@ model Product {
   orderItems    OrderItem[]
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
+  isArchived Boolean @default(false)
 
   @@index([categoryId])
 }
 
 model Order {
-  id                   String        @id @default(cuid())
-  orderNumber          String        @unique
+  id          String @id @default(cuid())
+  orderNumber String @unique
 
   // Customer information
-  customerName         String
-  customerEmail        String?
-  customerPhone        String
+  customerName  String
+  customerEmail String?
+  customerPhone String
 
   // Delivery information
   addressLine1         String
@@ -78,20 +78,20 @@ model Order {
   deliveryInstructions String?
 
   // Financial information
-  subtotal             Decimal       @db.Decimal(10, 2)
-  deliveryFee          Decimal       @default(0) @db.Decimal(10, 2)
-  total                Decimal       @db.Decimal(10, 2)
-  currency             String        @default("PKR")
+  subtotal    Decimal @db.Decimal(10, 2)
+  deliveryFee Decimal @default(0) @db.Decimal(10, 2)
+  total       Decimal @db.Decimal(10, 2)
+  currency    String  @default("PKR")
 
   // Order and payment information
-  status               OrderStatus   @default(PENDING)
-  paymentMethod        PaymentMethod @default(COD)
-  paymentStatus        PaymentStatus @default(PENDING)
+  status        OrderStatus   @default(PENDING)
+  paymentMethod PaymentMethod @default(COD)
+  paymentStatus PaymentStatus @default(PENDING)
 
-  items                OrderItem[]
+  items OrderItem[]
 
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([createdAt])
   @@index([status])
@@ -99,23 +99,33 @@ model Order {
 }
 
 model OrderItem {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  orderId     String
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-  productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   // Product information captured at purchase time
   productName String
   productSlug String
-  unitPrice   Decimal  @db.Decimal(10, 2)
+  unitPrice   Decimal @db.Decimal(10, 2)
   quantity    Int
-  lineTotal   Decimal  @db.Decimal(10, 2)
+  lineTotal   Decimal @db.Decimal(10, 2)
 
-  createdAt   DateTime @default(now())
+  createdAt DateTime @default(now())
 
   @@index([orderId])
   @@index([productId])
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }

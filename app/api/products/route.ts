@@ -7,6 +7,9 @@ export const runtime = "nodejs";
 export async function GET() {
   try {
     const products = await prisma.product.findMany({
+      where: {
+        isArchived: false,
+      },
       orderBy: { name: "asc" },
       include: {
         category: {

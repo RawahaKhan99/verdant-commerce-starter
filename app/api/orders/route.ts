@@ -1,321 +1,382 @@
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-// Our initial COD delivery fee.
-// We can make this configurable later.
-const DELIVERY_FEE = 0;
+type CartItem = {
+  productId: string;
+  quantity: number;
+};
 
-class OrderRequestError extends Error {
+type CustomerInfo = {
+  name: string;
+  phone: string;
+  email: string | null;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  province: string;
+  postalCode: string | null;
+  deliveryInstructions: string | null;
+};
+
+class OrderError extends Error {
   constructor(
     message: string,
-    public status: number = 400
+    public statusCode: number
   ) {
     super(message);
-    this.name = "OrderRequestError";
+    this.name = "OrderError";
   }
 }
 
-class InsufficientStockError extends Error {
-  constructor(public productName: string) {
-    super(`Insufficient stock for ${productName}.`);
-    this.name = "InsufficientStockError";
+function isObject(
+  value: unknown
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function readString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function optionalString(
+  value: unknown
+): string | null {
+  const text = readString(value);
+  return text || null;
+}
+
+// Convert a database price to whole paisa,
+// avoiding fractional floating-point totals.
+function toPaisa(value: string): number {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) {
+    throw new OrderError("Invalid product price.", 500);
   }
+
+  const [rupees, fraction = ""] = value.split(".");
+  const result =
+    Number(rupees) * 100 +
+    Number(fraction.padEnd(2, "0"));
+
+  if (!Number.isSafeInteger(result)) {
+    throw new OrderError("Invalid product price.", 500);
+  }
+
+  return result;
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function fromPaisa(value: number): string {
+  return (value / 100).toFixed(2);
 }
 
-function getOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
     const body: unknown = await request.json();
 
     if (!isObject(body)) {
-      throw new OrderRequestError("Invalid request body.");
+      throw new OrderError(
+        "Invalid order information.",
+        400
+      );
     }
 
-    const customer = body.customer;
-    const delivery = body.delivery;
-    const submittedItems = body.items;
-
-    if (!isObject(customer) || !isObject(delivery)) {
-      throw new OrderRequestError("Customer and delivery details are required.");
+    // 1. Validate customer information.
+    if (!isObject(body.customer)) {
+      throw new OrderError(
+        "Customer information is required.",
+        400
+      );
     }
 
-    // Validate customer information.
-    const customerName = getOptionalString(customer.name);
-    const customerPhone = getOptionalString(customer.phone);
-    const customerEmail = getOptionalString(customer.email);
+    const input = body.customer;
 
-    if (!customerName || customerName.length > 100) {
-      throw new OrderRequestError("Please provide a valid customer name.");
-    }
+    const customer: CustomerInfo = {
+      name: readString(input.name),
+      phone: readString(input.phone),
+      email: optionalString(input.email),
+      addressLine1: readString(input.addressLine1),
+      addressLine2: optionalString(input.addressLine2),
+      city: readString(input.city),
+      province: readString(input.province),
+      postalCode: optionalString(input.postalCode),
+      deliveryInstructions: optionalString(
+        input.deliveryInstructions
+      ),
+    };
 
-    if (!customerPhone) {
-      throw new OrderRequestError("Customer phone number is required.");
-    }
-
-    const normalizedPhone = customerPhone.replace(/[\s()-]/g, "");
-
-    if (!/^\+?\d{10,15}$/.test(normalizedPhone)) {
-      throw new OrderRequestError("Please provide a valid phone number.");
+    if (
+      !customer.name ||
+      !customer.phone ||
+      !customer.addressLine1 ||
+      !customer.city ||
+      !customer.province
+    ) {
+      throw new OrderError(
+        "Please provide all required customer and delivery information.",
+        400
+      );
     }
 
     if (
-      customerEmail &&
-      (customerEmail.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail))
+      customer.email &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        customer.email
+      )
     ) {
-      throw new OrderRequestError("Please provide a valid email address.");
+      throw new OrderError(
+        "Please enter a valid email address.",
+        400
+      );
     }
 
-    // Validate delivery information.
-    const addressLine1 = getOptionalString(delivery.addressLine1);
-    const addressLine2 = getOptionalString(delivery.addressLine2);
-    const city = getOptionalString(delivery.city);
-    const province = getOptionalString(delivery.province);
-    const postalCode = getOptionalString(delivery.postalCode);
-    const deliveryInstructions = getOptionalString(
-      delivery.instructions
-    );
-
-    if (!addressLine1 || addressLine1.length > 250) {
-      throw new OrderRequestError("A valid delivery address is required.");
-    }
-
-    if (!city || city.length > 100) {
-      throw new OrderRequestError("Please provide a valid city.");
-    }
-
-    if (!province || province.length > 100) {
-      throw new OrderRequestError("Please provide a valid province.");
-    }
-
-    if (postalCode && postalCode.length > 20) {
-      throw new OrderRequestError("Postal code is too long.");
-    }
-
-    if (deliveryInstructions && deliveryInstructions.length > 500) {
-      throw new OrderRequestError("Delivery instructions are too long.");
-    }
-
-    // Validate cart items.
+    // 2. Validate cart items.
     if (
-      !Array.isArray(submittedItems) ||
-      submittedItems.length === 0 ||
-      submittedItems.length > 20
+      !Array.isArray(body.items) ||
+      body.items.length === 0 ||
+      body.items.length > 100
     ) {
-      throw new OrderRequestError("Your cart is empty or invalid.");
+      throw new OrderError(
+        "Your cart is empty or invalid.",
+        400
+      );
     }
 
-    // Combine duplicate product IDs.
-    const quantities = new Map<string, number>();
+    const cartItems: CartItem[] = [];
+    const seenProducts = new Set<string>();
 
-    for (const item of submittedItems) {
+    for (const item of body.items) {
       if (!isObject(item)) {
-        throw new OrderRequestError("Invalid cart item.");
+        throw new OrderError("Invalid cart item.", 400);
       }
 
-      const productId = getOptionalString(item.productId);
+      const productId =
+        readString(item.productId) ||
+        (isObject(item.product)
+          ? readString(item.product.id)
+          : "");
+
       const quantity = item.quantity;
 
       if (
         !productId ||
-        productId.length > 100 ||
         typeof quantity !== "number" ||
-        !Number.isSafeInteger(quantity) ||
-        quantity < 1 ||
-        quantity > 99
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > 1000 ||
+        seenProducts.has(productId)
       ) {
-        throw new OrderRequestError("Invalid product or quantity.");
-      }
-
-      const newQuantity = (quantities.get(productId) ?? 0) + quantity;
-
-      if (newQuantity > 99) {
-        throw new OrderRequestError(
-          "Maximum quantity per product is 99."
+        throw new OrderError(
+          "Invalid product or cart quantity.",
+          400
         );
       }
 
-      quantities.set(productId, newQuantity);
+      seenProducts.add(productId);
+
+      cartItems.push({
+        productId,
+        quantity,
+      });
     }
 
-    const orderItems = Array.from(
-      quantities,
-      ([productId, quantity]) => ({ productId, quantity })
-    ).sort((a, b) => a.productId.localeCompare(b.productId));
-
-    // Create the order and update inventory in one transaction.
-    const order = await prisma.$transaction(async (tx) => {
-      const products = await tx.product.findMany({
-        where: {
-          id: { in: orderItems.map((item) => item.productId) },
-        },
-      });
-
-      if (products.length !== orderItems.length) {
-        throw new OrderRequestError(
-          "One or more products could not be found.",
-          404
-        );
-      }
-
-      const productMap = new Map(
-        products.map((product) => [product.id, product])
-      );
-
-      let subtotalCents = 0;
-
-      const itemsToCreate = orderItems.map((item) => {
-        const product = productMap.get(item.productId);
-
-        if (!product) {
-          throw new OrderRequestError("Product not found.", 404);
-        }
-
-        // Prices are stored to two decimal places.
-        const unitPriceCents = Math.round(
-          Number(product.price) * 100
+    // 3. Database transaction.
+    const order = await prisma.$transaction(
+      async (tx) => {
+        const productIds = cartItems.map(
+          (item) => item.productId
         );
 
-        const lineTotalCents = unitPriceCents * item.quantity;
-
-        subtotalCents += lineTotalCents;
-
-        return {
-          productId: product.id,
-          productName: product.name,
-          productSlug: product.slug,
-          unitPrice: product.price,
-          quantity: item.quantity,
-          lineTotal: (lineTotalCents / 100).toFixed(2),
-        };
-      });
-
-      const deliveryFeeCents = Math.round(DELIVERY_FEE * 100);
-      const totalCents = subtotalCents + deliveryFeeCents;
-
-      // Atomically check and deduct stock.
-      // This prevents concurrent orders from overselling inventory.
-      for (const item of orderItems) {
-        const product = productMap.get(item.productId)!;
-
-        const stockUpdate = await tx.product.updateMany({
+        const products = await tx.product.findMany({
           where: {
-            id: product.id,
-            stockQuantity: { gte: item.quantity },
+            id: { in: productIds },
           },
-          data: {
-            stockQuantity: { decrement: item.quantity },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            price: true,
+            stockQuantity: true,
+            isArchived: true,
           },
         });
 
-        if (stockUpdate.count !== 1) {
-          throw new InsufficientStockError(product.name);
+        const productMap = new Map(
+          products.map((product) => [
+            product.id,
+            product,
+          ])
+        );
+
+        let subtotalPaisa = 0;
+
+        const orderItems: {
+          productId: string;
+          productName: string;
+          productSlug: string;
+          unitPrice: string;
+          quantity: number;
+          lineTotal: string;
+        }[] = [];
+
+        // 4. Validate product availability and price.
+        for (const item of cartItems) {
+          const product = productMap.get(
+            item.productId
+          );
+
+          if (!product || product.isArchived) {
+            throw new OrderError(
+              "One or more products are no longer available for purchase. Please update your cart.",
+              409
+            );
+          }
+
+          if (product.stockQuantity < item.quantity) {
+            throw new OrderError(
+              `Insufficient stock for "${product.name}".`,
+              409
+            );
+          }
+
+          const unitPaisa = toPaisa(
+            product.price.toString()
+          );
+
+          const linePaisa =
+            unitPaisa * item.quantity;
+
+          if (!Number.isSafeInteger(linePaisa)) {
+            throw new OrderError(
+              "Order total exceeds the supported limit.",
+              400
+            );
+          }
+
+          subtotalPaisa += linePaisa;
+
+          if (!Number.isSafeInteger(subtotalPaisa)) {
+            throw new OrderError(
+              "Order total exceeds the supported limit.",
+              400
+            );
+          }
+
+          orderItems.push({
+            productId: product.id,
+            productName: product.name,
+            productSlug: product.slug,
+            unitPrice: product.price.toString(),
+            quantity: item.quantity,
+            lineTotal: fromPaisa(linePaisa),
+          });
         }
-      }
 
-      // Generate a customer-friendly unique order number.
-      const orderNumber =
-        `VC-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+        // 5. Deduct stock conditionally.
+        // If the product is archived or stock becomes
+        // insufficient, the transaction is rolled back.
+        for (const item of cartItems) {
+          const updated = await tx.product.updateMany({
+            where: {
+              id: item.productId,
+              isArchived: false,
+              stockQuantity: {
+                gte: item.quantity,
+              },
+            },
+            data: {
+              stockQuantity: {
+                decrement: item.quantity,
+              },
+            },
+          });
 
-      // Save the order and its items.
-      return tx.order.create({
-        data: {
-          orderNumber,
+          if (updated.count !== 1) {
+            throw new OrderError(
+              "A product became unavailable or its stock changed. Please review your cart.",
+              409
+            );
+          }
+        }
 
-          customerName,
-          customerEmail,
-          customerPhone: normalizedPhone,
+        // 6. Create order with historical snapshots.
+        const orderNumber =
+          "VC-" +
+          Date.now().toString(36).toUpperCase() +
+          "-" +
+          randomUUID().slice(0, 8).toUpperCase();
 
-          addressLine1,
-          addressLine2,
-          city,
-          province,
-          postalCode,
-          deliveryInstructions,
+        const createdOrder = await tx.order.create({
+          data: {
+            orderNumber,
 
-          subtotal: (subtotalCents / 100).toFixed(2),
-          deliveryFee: (deliveryFeeCents / 100).toFixed(2),
-          total: (totalCents / 100).toFixed(2),
+            customerName: customer.name,
+            customerPhone: customer.phone,
+            customerEmail: customer.email,
 
-          paymentMethod: "COD",
-          paymentStatus: "PENDING",
-          status: "PENDING",
+            addressLine1: customer.addressLine1,
+            addressLine2: customer.addressLine2,
+            city: customer.city,
+            province: customer.province,
+            postalCode: customer.postalCode,
+            deliveryInstructions:
+              customer.deliveryInstructions,
 
-          items: {
-            create: itemsToCreate,
+            subtotal: fromPaisa(subtotalPaisa),
+            deliveryFee: "0.00",
+            total: fromPaisa(subtotalPaisa),
+            currency: "PKR",
+
+            paymentMethod: "COD",
+            paymentStatus: "PENDING",
+            status: "PENDING",
+
+            items: {
+              create: orderItems,
+            },
           },
-        },
-        include: {
-          items: true,
-        },
-      });
-    });
+          select: {
+            orderNumber: true,
+          },
+        });
+
+        return createdOrder;
+      },
+      {
+        maxWait: 10000,
+        timeout: 20000,
+      }
+    );
 
     return NextResponse.json(
       {
         message: "Order placed successfully.",
-        order: {
-          id: order.id,
-          orderNumber: order.orderNumber,
-          status: order.status,
-          paymentMethod: order.paymentMethod,
-          paymentStatus: order.paymentStatus,
-          subtotal: order.subtotal.toString(),
-          deliveryFee: order.deliveryFee.toString(),
-          total: order.total.toString(),
-          createdAt: order.createdAt,
-          items: order.items.map((item) => ({
-            productName: item.productName,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice.toString(),
-            lineTotal: item.lineTotal.toString(),
-          })),
-        },
+        orderNumber: order.orderNumber,
       },
       { status: 201 }
     );
+
   } catch (error) {
-    if (error instanceof OrderRequestError) {
+    if (error instanceof OrderError) {
       return NextResponse.json(
         { error: error.message },
-        { status: error.status }
-      );
-    }
-
-    if (error instanceof InsufficientStockError) {
-      return NextResponse.json(
-        {
-          error: `Sorry, ${error.productName} no longer has enough stock. Please review your cart.`,
-        },
-        { status: 409 }
-      );
-    }
-
-    if (error instanceof SyntaxError) {
-      return NextResponse.json(
-        { error: "Invalid JSON request." },
-        { status: 400 }
+        { status: error.statusCode }
       );
     }
 
     console.error("Failed to create order:", error);
 
     return NextResponse.json(
-      { error: "Unable to place your order. Please try again." },
+      {
+        error:
+          "Unable to place your order. Please try again.",
+      },
       { status: 500 }
     );
   }

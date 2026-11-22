@@ -17,76 +17,109 @@ export default function CheckoutPage() {
   const deliveryFee = 0;
   const total = subtotal + deliveryFee;
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  
+async function handleSubmit(
+  event: React.FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
 
-    if (isSubmitting || items.length === 0) return;
+  if (isSubmitting || items.length === 0) return;
 
-    setIsSubmitting(true);
-    setErrorMessage("");
+  setIsSubmitting(true);
+  setErrorMessage("");
 
-    try {
-        const formData = new FormData(event.currentTarget);
+  try {
+    const formData = new FormData(event.currentTarget);
 
-        const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            customer: {
-            name: formData.get("name"),
-            phone: formData.get("phone"),
-            email: formData.get("email"),
-            },
+    // Prepare customer information.
+    const customer = {
+      name: String(formData.get("name") || "").trim(),
+      phone: String(formData.get("phone") || "").trim(),
+      email: String(formData.get("email") || "").trim(),
 
-            delivery: {
-            addressLine1: formData.get("addressLine1"),
-            addressLine2: formData.get("addressLine2"),
-            city: formData.get("city"),
-            province: formData.get("province"),
-            postalCode: formData.get("postalCode"),
-            instructions: formData.get("instructions"),
-            },
+      // Delivery information
+      addressLine1: String(
+        formData.get("addressLine1") || ""
+      ).trim(),
 
-            items: items.map(({ product, quantity }) => ({
-            productId: product.id,
-            quantity,
-            })),
-        }),
-        });
+      addressLine2: String(
+        formData.get("addressLine2") || ""
+      ).trim(),
 
-        const result = await response.json();
+      city: String(formData.get("city") || "").trim(),
 
-        if (!response.ok) {
-        throw new Error(
-            result.error || "Unable to place your order."
-        );
-        }
+      province: String(
+        formData.get("province") || ""
+      ).trim(),
 
-        if (!result.order?.orderNumber) {
-        throw new Error("The server returned an invalid order confirmation.");
-        }
+      postalCode: String(
+        formData.get("postalCode") || ""
+      ).trim(),
 
-        // Clear the cart only after successful order creation.
-        clearCart();
+      deliveryInstructions: String(
+        formData.get("instructions") || ""
+      ).trim(),
+    };
 
-        // Navigate to the dedicated confirmation page.
-        router.push(
-        `/order-confirmation/${encodeURIComponent(result.order.orderNumber)}`
-        );
+    // Prepare cart items.
+    const orderItems = items.map(({ product, quantity }) => ({
+      productId: product.id,
+      quantity,
+    }));
 
-    } catch (error) {
-        setErrorMessage(
-        error instanceof Error
-            ? error.message
-            : "Something went wrong. Please try again."
-        );
-    } finally {
-        setIsSubmitting(false);
+    // Submit order to the backend.
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        customer,
+        items: orderItems,
+      }),
+    });
+
+    // Read and validate the API response.
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.error || "Unable to place your order."
+      );
     }
+
+    // Verify that the backend returned an order number.
+    if (
+      typeof result.orderNumber !== "string" ||
+      !result.orderNumber.trim()
+    ) {
+      throw new Error(
+        "The server returned an invalid order confirmation."
+      );
     }
-    
+
+    // Clear cart only after successful order creation.
+    clearCart();
+
+    // Redirect to order confirmation.
+    router.push(
+      `/order-confirmation/${encodeURIComponent(
+        result.orderNumber
+      )}`
+    );
+
+  } catch (error) {
+    setErrorMessage(
+      error instanceof Error
+        ? error.message
+        : "Something went wrong. Please try again."
+    );
+
+  } finally {
+    setIsSubmitting(false);
+  }
+}
+  
   if (items.length === 0) {
     return (
       <main className="container" style={{ padding: "80px 20px", textAlign: "center" }}>
@@ -116,12 +149,8 @@ export default function CheckoutPage() {
       </div>
 
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.5fr) minmax(280px, 0.9fr)",
-          gap: 40,
-          alignItems: "start",
-        }}
+        className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.9fr)]"
+        style={{ alignItems: "start" }}
       >
         {/* Customer and delivery form */}
         <section>

@@ -1,5 +1,5 @@
 
-import { auth } from "@/auth";
+import { isActiveAdmin } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import AddProductForm from "./add-product-form";
@@ -7,9 +7,7 @@ import AddProductForm from "./add-product-form";
 export const runtime = "nodejs";
 
 export default async function NewProductPage() {
-  const session = await auth();
-
-  if (!session?.user) {
+  if (!(await isActiveAdmin())) {
     redirect("/admin/login");
   }
 

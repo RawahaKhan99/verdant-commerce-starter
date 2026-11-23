@@ -63,6 +63,10 @@ export default async function ProductDetailPage({
   };
 
   const inStock = product.stockQuantity > 0;
+  const categoryQuery = new URLSearchParams({
+    category: record.category.slug,
+    categoryId: record.categoryId,
+  });
 
   return (
     <main className="min-h-screen bg-[#f8faf7]">
@@ -102,9 +106,7 @@ export default async function ProductDetailPage({
           <div className="flex flex-col justify-center">
 
             <Link
-              href={`/products?category=${encodeURIComponent(
-                product.categorySlug ?? ""
-              )}`}
+              href={`/products?${categoryQuery.toString()}`}
               className="text-sm font-semibold uppercase tracking-wider text-green-700"
             >
               {product.category}

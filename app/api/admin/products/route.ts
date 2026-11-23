@@ -1,22 +1,20 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { getAdminAccess } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
-  // 1. Authenticate the administrator.
-  const session = await auth();
-
-  if (!session?.user) {
-    return NextResponse.json(
-      { error: "Unauthorized access." },
-      { status: 401 }
-    );
-  }
-
   try {
+    const access = await getAdminAccess();
+    if (access !== "authorized") {
+      return NextResponse.json(
+        { error: "An active administrator account is required." },
+        { status: access === "unauthenticated" ? 401 : 403 }
+      );
+    }
+
     // 2. Receive submitted product information.
     const body = await request.json();
 
@@ -119,6 +117,12 @@ export async function POST(request: NextRequest) {
     );
 
   } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2003") {
+      return NextResponse.json(
+        { error: "The selected category no longer exists. Select another category." },
+        { status: 409 }
+      );
+    }
     console.error("Failed to create product:", error);
 
     // Handle duplicate unique fields, such as an existing slug.

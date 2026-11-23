@@ -8,7 +8,7 @@ import type { Product } from "@/types/product";
 import { ProductCard } from "@/components/product-card";
 
 export function Storefront() {
-  const [activeCategory, setActiveCategory] = useState("All products");
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterMessage, setNewsletterMessage] = useState("");
@@ -43,13 +43,13 @@ export function Storefront() {
   }, []);
 
     const categories = [
-      "All products",
+      null,
       ...Array.from(new Set(products.map((product) => product.category))),
     ];
 
     const visibleProducts = useMemo(() => products.filter((product) => {
       const categoryMatch =
-        activeCategory === "All products" ||
+        activeCategory === null ||
         product.category === activeCategory;
 
       const searchMatch = `${product.name} ${product.category} ${product.description}`
@@ -100,7 +100,16 @@ export function Storefront() {
             {search && <button aria-label="Clear collection search" onClick={() => setSearch("")}>×</button>}
           </div>
           <nav className="category-row" id="collections" aria-label="Filter products by category">
-            {categories.map((category) => <button key={category} className={`category-pill ${activeCategory === category ? "active" : ""}`} aria-pressed={activeCategory === category} onClick={() => setActiveCategory(category)}>{category}</button>)}
+            {categories.map((category) => (
+              <button
+                key={category === null ? "all" : `category-${category}`}
+                className={`category-pill ${activeCategory === category ? "active" : ""}`}
+                aria-pressed={activeCategory === category}
+                onClick={() => setActiveCategory(category)}
+              >
+                {category ?? "All products"}
+              </button>
+            ))}
           </nav>
 
           {loading ? (

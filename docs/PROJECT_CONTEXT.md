@@ -1,7 +1,7 @@
 
 # Verdant Commerce — Project Context
 
-Last updated: November 22, 2026
+Last updated: November 23, 2026
 
 ## 1. Project objective
 
@@ -57,6 +57,42 @@ optional AI assistant functionality.
 - In-page deletion confirmation dialog
 - Product archiving and restoring
 - Active/Archived status indicators
+- Category listing, creation, editing and confirmed deletion of empty categories
+
+### Category Management
+
+Active administrators manage categories at `/admin/dashboard/categories`.
+The server checks the current admin record for each mutation. Category
+names are trimmed and checked case-insensitively. Slugs are normalized
+to lowercase. A name change keeps the current slug unless the admin edits it.
+Product forms store the category ID, so renaming preserves product associations.
+
+Admin counts include active and archived products. Storefront filter counts
+include only visible products. Catalogue filter links carry the stable ID and
+current slug. A link with the ID survives a rename. A legacy slug-only link
+whose slug no longer exists opens the full catalogue with an explanation.
+Slug history is not stored.
+
+The server checks all product references before deleting a category. The
+database foreign key enforces the restriction even if a product is assigned
+concurrently. A missing category returns 404. A category in use returns 409.
+If a category disappears during product creation or editing, the form receives
+a category-selection error. The Add Product page and its API also check active
+administrator status.
+
+### Category audit and regression checks
+
+From the repository root, run `npm.cmd run build` followed by
+`node --test tests/category-management.test.cjs`. The integration test starts
+the production build on loopback, applies the repository migrations to an
+in-memory PostgreSQL database provided by Prisma's installed PGlite tooling,
+and signs in through Auth.js with a disposable administrator. It covers CRUD,
+authorization after account deactivation, counts, filters, product selectors,
+archive/restore, checkout, historical order items and conflicting requests.
+
+The Stage 5 browser audit also exercised creation, editing, cancellation with
+Escape, confirmed deletion, URL filtering and cart persistence across reloads.
+Standalone lint is pending a repository-wide ESLint 9 configuration.
 
 ## 6. Important database relationships
 
@@ -100,14 +136,9 @@ Archived products must never be purchasable.
 
 ## 9. Upcoming roadmap
 
-Next: Category Management
-- List categories
-- Create category
-- Edit category
-- Delete category safely
-- Prevent deletion when products reference a category
+Category Management stages 1–5 completed.
 
-Afterward:
+Upcoming modules:
 - Admin Order Management
 - Inventory Management
 - Customer Management

@@ -5,8 +5,12 @@ import type { Product } from "@/types/product";
 
 export const runtime = "nodejs";
 
-export default async function ProductsPage() {
-  const [productRecords, categoryRecords] = await Promise.all([
+export default async function ProductsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ category?: string | string[]; categoryId?: string | string[] }>;
+}) {
+  const [productRecords, categoryRecords, query] = await Promise.all([
     prisma.product.findMany({
       where: {
         isArchived: false,
@@ -31,18 +35,21 @@ export default async function ProductsPage() {
       include: {
         _count: {
           select: {
-            products: true,
+            products: { where: { isArchived: false } },
           },
         },
       },
     }),
+
+    searchParams,
   ]);
 
-  const products: Product[] = productRecords.map((product) => ({
+  const products: (Product & { categoryId: string })[] = productRecords.map((product) => ({
     id: product.id,
     slug: product.slug,
     name: product.name,
     category: product.category.name,
+    categoryId: product.categoryId,
     categorySlug: product.category.slug,
     price: Number(product.price),
     oldPrice:
@@ -60,15 +67,25 @@ export default async function ProductsPage() {
   }));
 
   const categories = categoryRecords.map((category) => ({
+    id: category.id,
     name: category.name,
     slug: category.slug,
     count: category._count.products,
   }));
 
+  const selectedCategory = query.categoryId
+    ? categories.find((item) => item.id === query.categoryId)
+    : categories.find((item) => item.slug === query.category);
+  const initialCategoryId = selectedCategory?.id ?? "";
+  const categoryUnavailable = Boolean(query.categoryId || query.category) && !selectedCategory;
+
   return (
     <ProductCatalogue
+      key={categoryUnavailable ? "unavailable:" : initialCategoryId}
       products={products}
       categories={categories}
+      initialCategoryId={initialCategoryId}
+      categoryUnavailable={categoryUnavailable}
     />
   );
 }

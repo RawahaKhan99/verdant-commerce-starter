@@ -145,6 +145,13 @@ export async function PUT(
       error !== null &&
       "code" in error
     ) {
+      if (error.code === "P2003") {
+        return NextResponse.json(
+          { error: "The selected category no longer exists. Select another category." },
+          { status: 409 }
+        );
+      }
+
       if (error.code === "P2002") {
         return NextResponse.json(
           { error: "This product slug is already in use." },

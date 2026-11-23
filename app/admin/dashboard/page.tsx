@@ -1,5 +1,6 @@
 
 import { auth, signOut } from "@/auth";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 export default async function AdminDashboardPage() {
@@ -89,6 +90,13 @@ export default async function AdminDashboardPage() {
             inventory and analytics will be introduced
             in upcoming development stages.
           </p>
+
+          <Link
+            href="/admin/dashboard/categories"
+            className="mt-4 inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900"
+          >
+            Manage Categories
+          </Link>
         </section>
 
       </div>

@@ -29,20 +29,48 @@ a protected administration panel.
 - Shared product type: types/product.ts
 - Prisma configuration: prisma7.config.ts
 
+
 ## Development guidelines
-1. Inspect relevant existing files before editing.
-2. Preserve the existing design and functionality.
-3. Use strict TypeScript and avoid unnecessary `any`.
-4. Follow existing naming conventions and architecture.
-5. Use Prisma for database operations.
-6. Protect administrative API routes with authentication
-   and active-administrator authorization.
-7. Validate untrusted request data on the server.
-8. Do not trust client-submitted product prices or stock.
-9. Preserve historical orders and database relationships.
+
+1. Inspect all relevant files, dependencies, and existing
+   implementations before modifying code.
+
+2. Preserve existing functionality, UI consistency,
+   database records, and established architecture.
+
+3. Implement every feature with appropriate server-side
+   validation and error handling.
+
+4. Run `npm run build` and relevant automated tests
+   after implementing changes.
+
+5. Review authentication, authorization, input validation,
+   and potential security vulnerabilities.
+
+6. Use strict TypeScript and avoid unnecessary `any`.
+
+7. Follow existing naming conventions and project structure.
+
+8. Use Prisma ORM for database operations.
+
+9. Never trust client-submitted prices, stock quantities,
+   permissions, or other sensitive information.
+
 10. Implement one functional module at a time.
-11. Explain important architectural decisions.
-12. Prefer minimal changes rather than broad rewrites.
+
+11. Explain important code modifications, architectural
+    decisions, and their purpose.
+
+12. Provide a concise manual testing checklist after
+    completing each implementation.
+
+13. Prefer minimal, maintainable changes over unnecessary
+    refactoring or introducing new dependencies.
+
+14. Do not claim tests passed unless they were actually run.
+
+15. Ask for approval before making destructive database
+    changes or significant architectural modifications.
 
 ## Database safety
 - Never reset or drop the production database.

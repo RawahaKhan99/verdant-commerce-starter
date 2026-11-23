@@ -6,21 +6,42 @@ import type { Product } from "@/types/product";
 import { ProductCard } from "@/components/product-card";
 
 type ProductCatalogueProps = {
-  products: Product[];
+  products: (Product & { categoryId: string })[];
   categories: {
+    id: string;
     name: string;
     slug: string;
     count: number;
   }[];
+  initialCategoryId: string;
+  categoryUnavailable: boolean;
 };
 
 export default function ProductCatalogue({
   products,
   categories,
+  initialCategoryId,
+  categoryUnavailable,
 }: ProductCatalogueProps) {
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
+  const [showUnavailable, setShowUnavailable] = useState(categoryUnavailable);
   const [sort, setSort] = useState("default");
+
+  function selectCategory(id: string) {
+    setCategoryId(id);
+    setShowUnavailable(false);
+    const category = categories.find((item) => item.id === id);
+    const url = new URL(window.location.href);
+    if (category) {
+      url.searchParams.set("categoryId", category.id);
+      url.searchParams.set("category", category.slug);
+    } else {
+      url.searchParams.delete("categoryId");
+      url.searchParams.delete("category");
+    }
+    window.history.replaceState(null, "", url);
+  }
 
   const filteredProducts = useMemo(() => {
     const result = products.filter((product) => {
@@ -29,8 +50,7 @@ export default function ProductCatalogue({
         .includes(search.toLowerCase());
 
       const matchesCategory =
-        category === "All" ||
-        product.category === category;
+        !categoryId || product.categoryId === categoryId;
 
       return matchesSearch && matchesCategory;
     });
@@ -46,7 +66,7 @@ export default function ProductCatalogue({
     }
 
     return result;
-  }, [products, search, category, sort]);
+  }, [products, search, categoryId, sort]);
 
   return (
     <section className="mx-auto max-w-7xl px-6 py-12">
@@ -74,16 +94,17 @@ export default function ProductCatalogue({
         />
 
         <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
+          value={categoryId}
+          onChange={(e) => selectCategory(e.target.value)}
+          aria-label="Filter by category"
           className="rounded-lg border px-4 py-3"
         >
-          <option value="All">All Categories</option>
+          <option value="">All Categories</option>
 
           {categories.map((item) => (
             <option
-              key={item.slug}
-              value={item.name}
+              key={item.id}
+              value={item.id}
             >
               {item.name} ({item.count})
             </option>
@@ -104,6 +125,9 @@ export default function ProductCatalogue({
       </div>
 
       {/* Product Count */}
+      {showUnavailable && (
+        <p className="mb-2 text-sm text-gray-600">The linked category is unavailable. Showing all categories.</p>
+      )}
       <p className="mb-6 text-sm text-gray-500">
         Showing {filteredProducts.length} of{" "}
         {products.length} products

@@ -2,6 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isActiveAdmin } from "@/lib/admin-auth";
 import CategoryForm from "../category-form";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Add Category" };
 
 export const runtime = "nodejs";
 

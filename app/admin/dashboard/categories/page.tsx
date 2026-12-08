@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { isActiveAdmin } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import CategoryTable from "./category-table";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Manage Categories" };
 
 export const runtime = "nodejs";
 

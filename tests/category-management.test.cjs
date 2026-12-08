@@ -1,89 +1,11 @@
 // Run after npm.cmd run build. All requests go to a local app with a fresh in-memory database.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
-const { spawn } = require("node:child_process");
-const { once } = require("node:events");
-const { readdirSync, readFileSync } = require("node:fs");
-const { createServer } = require("node:net");
-const { join } = require("node:path");
-const { hash } = require("bcryptjs");
-const { PGlite } = require("@electric-sql/pglite");
-const { PGLiteSocketServer } = require("@electric-sql/pglite-socket");
-
-async function startApp(t, databaseAddress) {
-  const probe = createServer();
-  probe.listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const port = probe.address().port;
-  await new Promise(resolve => probe.close(resolve));
-  const origin = "http://127.0.0.1:" + port;
-  const secret = randomUUID();
-  const child = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env, DATABASE_URL: "postgresql://postgres@" + databaseAddress + "/postgres",
-      AUTH_URL: origin, NEXTAUTH_URL: origin, AUTH_SECRET: secret, NEXTAUTH_SECRET: secret,
-      AUTH_TRUST_HOST: "true", NEXT_TELEMETRY_DISABLED: "1",
-    },
-  });
-  child.stderr.resume();
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      const closed = once(child, "close");
-      child.kill();
-      await closed;
-    }
-  });
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error("Timed out waiting for the built app.")), 30000);
-    child.once("error", error => { clearTimeout(timer); reject(error); });
-    child.once("exit", () => { clearTimeout(timer); reject(Error("Build the app before running this test.")); });
-    child.stdout.on("data", data => {
-      if (String(data).includes("Ready in")) { clearTimeout(timer); resolve(); }
-    });
-  });
-  return origin;
-}
-
-async function login(origin, email, password) {
-  const jar = new Map();
-  function acceptCookies(response) {
-    for (const header of response.headers.getSetCookie()) {
-      const pair = header.split(";")[0];
-      jar.set(pair.slice(0, pair.indexOf("=")), pair);
-    }
-  }
-  const csrf = await fetch(origin + "/api/auth/csrf");
-  acceptCookies(csrf);
-  const { csrfToken } = await csrf.json();
-  const response = await fetch(origin + "/api/auth/callback/credentials", {
-    method: "POST", redirect: "manual",
-    headers: { cookie: [...jar.values()].join("; "), "X-Auth-Return-Redirect": "1" },
-    body: new URLSearchParams({ csrfToken, email, password, callbackUrl: origin + "/admin/dashboard" }),
-  });
-  acceptCookies(response);
-  const cookie = [...jar.values()].join("; ");
-  const session = await fetch(origin + "/api/auth/session", { headers: { cookie } });
-  assert.equal((await session.json())?.user?.email, email, "Fixture administrator should sign in");
-  return cookie;
-}
+const { login, startIsolatedApp } = require("./support/built-app.cjs");
 
 test("category management through the built Next.js application", { timeout: 120000 }, async t => {
-  const db = await PGlite.create();
-  const socket = new PGLiteSocketServer({ db, host: "127.0.0.1", port: 0, maxConnections: 10 });
-  const migrations = "prisma/migrations";
-  for (const entry of readdirSync(migrations, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a,b) => a.name.localeCompare(b.name))) {
-    await db.exec(readFileSync(join(migrations, entry.name, "migration.sql"), "utf8"));
-  }
-  const password = randomUUID();
   const email = "category-admin@example.test";
-  await db.query('INSERT INTO "Admin" (id, name, email, "passwordHash", "updatedAt") VALUES ($1,$2,$3,$4,now())',
-    ["fixture", "Test Admin", email, await hash(password, 4)]);
-  await socket.start();
-  t.after(async () => { await socket.stop(); await db.close(); });
-  const origin = await startApp(t, socket.getServerConn());
+  const { db, origin, password } = await startIsolatedApp(t, email);
   let cookie = "";
   const categories = "/api/admin/categories";
   const admin = "/admin/dashboard/categories";
@@ -157,7 +79,7 @@ test("category management through the built Next.js application", { timeout: 120
     oldPrice: null, stockQuantity: 3, image: "/fixture.png", description: "Fixture lamp", details: ["Test"]};
   const products = "/api/admin/products";
   const product = (await expectJson(products, "POST", productFields, 201)).product;
-  await expectJson(products + "/" + product.id, "PUT", productFields, 200);
+  await expectJson(products + "/" + product.id, "PUT", { ...productFields, expectedStockQuantity: 3 }, 200);
   await expectJson(item, "DELETE", undefined, 409);
   const updated = { name: "Lighting", slug: "lighting" };
   assert.equal((await expectJson(item, "PUT", updated, 200)).category.id, category.id);
@@ -186,8 +108,15 @@ test("category management through the built Next.js application", { timeout: 120
   const restored = (await (await request("/api/products")).json()).products[0];
   assert.equal(restored.category, updated.name);
   assert.equal(restored.categorySlug, updated.slug);
-  const placed = await expectJson("/api/orders", "POST", order, 201);
-  assert.ok((await html("/order-confirmation/" + placed.orderNumber)).includes(placed.orderNumber));
+  const checkout = await request("/api/orders", "POST", order);
+  assert.equal(checkout.status, 201);
+  const placed = await checkout.json();
+  const trackingCookies = checkout.headers.getSetCookie().map(header => header.split(";")[0]).join("; ");
+  const confirmation = await fetch(origin + "/order-confirmation/" + placed.orderNumber + "?placed=1", {
+    headers: { cookie: trackingCookies },
+  });
+  assert.equal(confirmation.status, 200);
+  assert.match(await confirmation.text(), /Order placed/);
 
   await expectJson(categories + "/" + other.id, "DELETE", undefined, 200);
   await expectJson(categories + "/" + other.id, "DELETE", undefined, 404);
@@ -196,6 +125,7 @@ test("category management through the built Next.js application", { timeout: 120
   assert.equal(history.rows.length, 1);
   assert.equal(history.rows[0].categoryId, category.id);
   assert.equal(history.rows[0].stockQuantity, 2);
+  await expectJson(products + "/" + product.id, "DELETE", undefined, 409);
   assert.equal(Number(history.rows[0].total), 200);
   assert.equal(Number(history.rows[0].unitPrice), 200);
   await assert.rejects(db.query('DELETE FROM "Category" WHERE id = $1', [category.id]), {code: "23503"});
@@ -219,7 +149,7 @@ test("category management through the built Next.js application", { timeout: 120
   }
   const editTarget = (await create({ name: "Edit assignment", slug: "edit-assignment" })).category;
   const [reassigned, deletedTarget] = await Promise.all([
-    request(products + "/" + product.id, "PUT", { ...productFields, categoryId: editTarget.id }),
+    request(products + "/" + product.id, "PUT", { ...productFields, categoryId: editTarget.id, stockQuantity: 2, expectedStockQuantity: 2 }),
     request(categories + "/" + editTarget.id, "DELETE"),
   ]);
   if (reassigned.status === 200) {

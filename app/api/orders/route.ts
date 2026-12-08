@@ -1,7 +1,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { createTrackingAccess, latestOrderCookie, trackingCookie, trackingMaxAge, trackingRoot } from "@/lib/customer-order-access";
 
 export const runtime = "nodejs";
 
@@ -78,7 +80,11 @@ function fromPaisa(value: number): string {
 
 export async function POST(request: NextRequest) {
   try {
-    const body: unknown = await request.json();
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (fetchSite === "cross-site" || fetchSite === "same-site") {
+      throw new OrderError("Please place your order from the storefront.", 403);
+    }
+    const body: unknown = await request.json().catch(() => null);
 
     if (!isObject(body)) {
       throw new OrderError(
@@ -186,6 +192,14 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Prepare guest access before writing the order, so signing failures leave stock intact.
+    const orderNumber =
+      "VC-" +
+      Date.now().toString(36).toUpperCase() +
+      "-" +
+      randomUUID().slice(0, 8).toUpperCase();
+    const trackingAccess = createTrackingAccess(orderNumber);
+
     // 3. Database transaction.
     const order = await prisma.$transaction(
       async (tx) => {
@@ -281,7 +295,7 @@ export async function POST(request: NextRequest) {
         // 5. Deduct stock conditionally.
         // If the product is archived or stock becomes
         // insufficient, the transaction is rolled back.
-        for (const item of cartItems) {
+        for (const item of cartItems.toSorted((a, b) => a.productId.localeCompare(b.productId))) {
           const updated = await tx.product.updateMany({
             where: {
               id: item.productId,
@@ -306,12 +320,6 @@ export async function POST(request: NextRequest) {
         }
 
         // 6. Create order with historical snapshots.
-        const orderNumber =
-          "VC-" +
-          Date.now().toString(36).toUpperCase() +
-          "-" +
-          randomUUID().slice(0, 8).toUpperCase();
-
         const createdOrder = await tx.order.create({
           data: {
             orderNumber,
@@ -354,13 +362,25 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         message: "Order placed successfully.",
         orderNumber: order.orderNumber,
       },
-      { status: 201 }
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
     );
+    const host = URL.parse(`http://${request.headers.get("host") ?? ""}`)?.hostname;
+    const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    const configuredOrigin = URL.parse(process.env.AUTH_URL || process.env.NEXTAUTH_URL || "");
+    const options = {
+      httpOnly: true,
+      sameSite: "lax" as const,
+      secure: request.nextUrl.protocol === "https:" || configuredOrigin?.protocol === "https:" || !isLoopback,
+      maxAge: trackingMaxAge,
+    };
+    response.cookies.set(trackingCookie, trackingAccess, { ...options, path: `${trackingRoot}/${order.orderNumber}` });
+    response.cookies.set(latestOrderCookie, order.orderNumber, { ...options, path: trackingRoot });
+    return response;
 
   } catch (error) {
     if (error instanceof OrderError) {
@@ -370,7 +390,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Failed to create order:", error);
+    const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unexpected";
+    console.error("Failed to create order", code);
 
     return NextResponse.json(
       {

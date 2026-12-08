@@ -28,6 +28,15 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum OrderCancellationReason {
+  CUSTOMER_REQUEST
+  CUSTOMER_UNAVAILABLE
+  INCORRECT_INFORMATION
+  DUPLICATE_ORDER
+  UNABLE_TO_FULFILL
+  OTHER
+}
+
 model Category {
   id        String    @id @default(cuid())
   name      String    @unique
@@ -89,6 +98,7 @@ model Order {
   paymentStatus PaymentStatus @default(PENDING)
 
   items OrderItem[]
+  statusHistory OrderStatusHistory[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -128,4 +138,21 @@ model Admin {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  orderStatusChanges OrderStatusHistory[]
+}
+
+model OrderStatusHistory {
+  id         String      @id @default(cuid())
+  orderId    String
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  adminId    String
+  admin      Admin       @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  fromStatus OrderStatus
+  toStatus   OrderStatus
+  createdAt  DateTime    @default(now())
+  cancellationReason OrderCancellationReason?
+  cancellationNote   String? @db.VarChar(240)
+
+  @@unique([orderId, fromStatus])
+  @@index([adminId])
 }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Check, Leaf, PackageCheck, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, PackageCheck, ShieldCheck, Truck } from "lucide-react";
 import type { Product } from "@/types/product";
 import { ProductCard } from "@/components/product-card";
 
@@ -92,7 +92,7 @@ export function Storefront() {
         <div className="container">
           <div className="section-heading">
             <div><span className="section-kicker">A few good finds</span><h2 className="section-title" id="shop-title">Shop the collection</h2><p className="section-subtitle">Useful little upgrades for the spaces and routines you love.</p></div>
-            <a href="#collections" className="text-link">Explore categories <ArrowUpRight size={14} /></a>
+            <Link href="/products" className="text-link">All Products <ArrowUpRight size={14} aria-hidden="true" /></Link>
           </div>
           <div className="search-input-wrap" style={{ maxWidth: 410, marginBottom: 20 }}>
             <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>

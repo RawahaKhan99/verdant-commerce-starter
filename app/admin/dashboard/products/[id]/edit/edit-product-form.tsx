@@ -63,6 +63,7 @@ export default function EditProductForm({
       description: String(formData.get("description") || ""),
       details,
       stockQuantity: Number(formData.get("stockQuantity")),
+      expectedStockQuantity: product.stockQuantity,
     };
 
     try {

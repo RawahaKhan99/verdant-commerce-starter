@@ -3,6 +3,9 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect, notFound } from "next/navigation";
 import EditProductForm from "./edit-product-form";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Edit Product" };
 
 export const runtime = "nodejs";
 

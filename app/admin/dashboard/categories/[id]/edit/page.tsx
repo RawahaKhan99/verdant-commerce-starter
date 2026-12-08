@@ -4,6 +4,9 @@ import { isActiveAdmin } from "@/lib/admin-auth";
 import { isValidCategoryId } from "@/lib/category-fields";
 import { prisma } from "@/lib/prisma";
 import CategoryForm from "../../category-form";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Edit Category" };
 
 export const runtime = "nodejs";
 

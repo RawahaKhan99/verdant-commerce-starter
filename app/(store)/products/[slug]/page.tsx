@@ -7,6 +7,8 @@ import { formatPrice } from "@/lib/format-price";
 import { ProductDetailActions } from "@/components/product-detail-actions";
 import { ArrowLeft, Package, Star } from "lucide-react";
 import type { Product } from "@/types/product";
+import type { Metadata } from "next";
+import { cache } from "react";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,13 +17,9 @@ type PageProps = {
   params: Promise<{ slug: string }>;
 };
 
-export default async function ProductDetailPage({
-  params,
-}: PageProps) {
-  const { slug } = await params;
-
-  // Archived products must not be publicly accessible.
-  const record = await prisma.product.findFirst({
+// Share the active product lookup between metadata and rendering for this request.
+const findProduct = cache((slug: string) =>
+  prisma.product.findFirst({
     where: {
       slug,
       isArchived: false,
@@ -34,7 +32,16 @@ export default async function ProductDetailPage({
         },
       },
     },
-  });
+  })
+);
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const product = await findProduct((await params).slug);
+  return { title: product?.name ?? "Product Unavailable" };
+}
+
+export default async function ProductDetailPage({ params }: PageProps) {
+  const record = await findProduct((await params).slug);
 
   // Returns Next.js 404 for missing or archived products.
   if (!record) {

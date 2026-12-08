@@ -68,7 +68,8 @@ export async function PUT(
         ? null
         : Number(body.oldPrice);
 
-    const stockQuantity = Number(body.stockQuantity);
+    const stockQuantity: unknown = body.stockQuantity;
+    const expectedStockQuantity: unknown = body.expectedStockQuantity;
 
     const details = body.details;
 
@@ -87,8 +88,14 @@ export async function PUT(
       price <= 0 ||
       (oldPrice !== null &&
         (!Number.isFinite(oldPrice) || oldPrice < 0)) ||
+      typeof stockQuantity !== "number" ||
       !Number.isInteger(stockQuantity) ||
       stockQuantity < 0 ||
+      stockQuantity > 2_147_483_647 ||
+      typeof expectedStockQuantity !== "number" ||
+      !Number.isInteger(expectedStockQuantity) ||
+      expectedStockQuantity < 0 ||
+      expectedStockQuantity > 2_147_483_647 ||
       !Array.isArray(details) ||
       !details.every(
         (detail) =>
@@ -115,9 +122,10 @@ export async function PUT(
       );
     }
 
-    // Update database record.
-    const product = await prisma.product.update({
-      where: { id },
+    const changesStock = stockQuantity !== expectedStockQuantity;
+    const [product] = await prisma.product.updateManyAndReturn({
+      // Leave stock out of metadata edits. For a stock edit, compare under the update's row lock.
+      where: changesStock ? { id, stockQuantity: expectedStockQuantity } : { id },
       data: {
         name,
         slug,
@@ -128,9 +136,15 @@ export async function PUT(
         image,
         description,
         details: details.map((detail: string) => detail.trim()),
-        stockQuantity,
+        ...(changesStock ? { stockQuantity } : {}),
       },
     });
+    if (!product) {
+      const exists = await prisma.product.findUnique({ where: { id }, select: { id: true } });
+      return exists
+        ? NextResponse.json({ error: "Stock changed while this form was open. Reload before changing the quantity." }, { status: 409 })
+        : NextResponse.json({ error: "Product not found." }, { status: 404 });
+    }
 
     return NextResponse.json({
       message: "Product updated successfully.",
@@ -138,7 +152,7 @@ export async function PUT(
     });
 
   } catch (error) {
-    console.error("Failed to update product:", error);
+    console.error("Failed to update product.");
 
     if (
       typeof error === "object" &&

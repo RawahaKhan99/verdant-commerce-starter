@@ -2,6 +2,9 @@
 import { auth, signOut } from "@/auth";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function AdminDashboardPage() {
   const session = await auth();
@@ -86,17 +89,24 @@ export default async function AdminDashboardPage() {
 
           <p className="mt-2 text-sm leading-6 text-gray-500">
             Your administrative workspace is ready.
-            Product management, order management,
-            inventory and analytics will be introduced
-            in upcoming development stages.
+            Manage categories and browse customer orders.
           </p>
 
-          <Link
-            href="/admin/dashboard/categories"
-            className="mt-4 inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900"
-          >
-            Manage Categories
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href="/admin/dashboard/categories"
+              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900"
+            >
+              Manage Categories
+            </Link>
+            <Link
+              href="/admin/dashboard/orders"
+              prefetch={false}
+              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+            >
+              View Orders
+            </Link>
+          </div>
         </section>
 
       </div>

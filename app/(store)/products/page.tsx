@@ -2,6 +2,9 @@
 import { prisma } from "@/lib/prisma";
 import ProductCatalogue from "./product-catalogue";
 import type { Product } from "@/types/product";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "All Products" };
 
 export const runtime = "nodejs";
 

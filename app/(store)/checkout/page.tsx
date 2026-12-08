@@ -105,7 +105,7 @@ async function handleSubmit(
     router.push(
       `/order-confirmation/${encodeURIComponent(
         result.orderNumber
-      )}`
+      )}?placed=1`
     );
 
   } catch (error) {

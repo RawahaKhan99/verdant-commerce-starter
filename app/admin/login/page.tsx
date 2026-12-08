@@ -1,5 +1,8 @@
 
 import { authenticate } from "./actions";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Admin Login" };
 
 type LoginPageProps = {
   searchParams: Promise<{

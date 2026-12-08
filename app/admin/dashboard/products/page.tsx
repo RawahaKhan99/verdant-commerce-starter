@@ -5,6 +5,9 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Plus, Pencil, Package } from "lucide-react";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Manage Products" };
 
 export const runtime = "nodejs";
 

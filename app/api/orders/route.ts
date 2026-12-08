@@ -3,14 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { stockMovement, type StockMovementProduct } from "@/lib/stock-movement";
 import { createTrackingAccess, latestOrderCookie, trackingCookie, trackingMaxAge, trackingRoot } from "@/lib/customer-order-access";
 
 export const runtime = "nodejs";
 
-type CartItem = {
-  productId: string;
-  quantity: number;
-};
+const maxQuantityPerProduct = 1000;
 
 type CustomerInfo = {
   name: string;
@@ -154,8 +152,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cartItems: CartItem[] = [];
-    const seenProducts = new Set<string>();
+    const quantities = new Map<string, number>();
 
     for (const item of body.items) {
       if (!isObject(item)) {
@@ -175,8 +172,7 @@ export async function POST(request: NextRequest) {
         typeof quantity !== "number" ||
         !Number.isInteger(quantity) ||
         quantity <= 0 ||
-        quantity > 1000 ||
-        seenProducts.has(productId)
+        quantity > maxQuantityPerProduct
       ) {
         throw new OrderError(
           "Invalid product or cart quantity.",
@@ -184,13 +180,14 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      seenProducts.add(productId);
-
-      cartItems.push({
-        productId,
-        quantity,
-      });
+      const totalQuantity = (quantities.get(productId) ?? 0) + quantity;
+      if (totalQuantity > maxQuantityPerProduct) {
+        throw new OrderError("Invalid product or cart quantity.", 400);
+      }
+      quantities.set(productId, totalQuantity);
     }
+
+    const cartItems = Array.from(quantities, ([productId, quantity]) => ({ productId, quantity }));
 
     // Prepare guest access before writing the order, so signing failures leave stock intact.
     const orderNumber =
@@ -295,8 +292,9 @@ export async function POST(request: NextRequest) {
         // 5. Deduct stock conditionally.
         // If the product is archived or stock becomes
         // insufficient, the transaction is rolled back.
+        const deductions: { product: StockMovementProduct; quantityBefore: number }[] = [];
         for (const item of cartItems.toSorted((a, b) => a.productId.localeCompare(b.productId))) {
-          const updated = await tx.product.updateMany({
+          const [product] = await tx.product.updateManyAndReturn({
             where: {
               id: item.productId,
               isArchived: false,
@@ -309,14 +307,16 @@ export async function POST(request: NextRequest) {
                 decrement: item.quantity,
               },
             },
+            select: { id: true, name: true, stockQuantity: true },
           });
 
-          if (updated.count !== 1) {
+          if (!product) {
             throw new OrderError(
               "A product became unavailable or its stock changed. Please review your cart.",
               409
             );
           }
+          deductions.push({ product, quantityBefore: product.stockQuantity + item.quantity });
         }
 
         // 6. Create order with historical snapshots.
@@ -344,19 +344,29 @@ export async function POST(request: NextRequest) {
             paymentMethod: "COD",
             paymentStatus: "PENDING",
             status: "PENDING",
+            stockDeductedAt: new Date(),
 
             items: {
               create: orderItems,
             },
           },
           select: {
+            id: true,
             orderNumber: true,
           },
         });
 
+        await tx.stockMovement.createMany({
+          data: deductions.map(({ product, quantityBefore }) =>
+            stockMovement(product, quantityBefore, "ORDER_DEDUCTION", {
+              orderId: createdOrder.id,
+              orderNumber: createdOrder.orderNumber,
+            })),
+        });
         return createdOrder;
       },
       {
+        isolationLevel: "ReadCommitted",
         maxWait: 10000,
         timeout: 20000,
       }

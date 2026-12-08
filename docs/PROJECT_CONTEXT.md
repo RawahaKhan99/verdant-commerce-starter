@@ -374,6 +374,111 @@ Prisma schema validation passed. The migration status command returned a
 schema-engine error. A read-only check of the configured Neon migration
 table matched all six applied migration names and checksums to local SQL.
 
+### Inventory Management — Phase 7.1
+
+COD checkout already deducted stock immediately before inserting the Pending
+order and its item snapshots in the same PostgreSQL transaction. Phase 7.1
+keeps that point and records `Order.stockDeductedAt` in the same commit.
+Checkout combines duplicate product lines before looking up availability,
+with a limit of 1,000 units per product. Each decrement requires an active
+product with enough stock and locks products in product ID order. An item or
+order write failure rolls back the transaction. Fulfillment transitions only
+update the status and audit history.
+
+Eligible cancellations still require Pending payment on a COD order in
+Pending, Confirmed, or Processing. The conditional status update allows one
+request to cancel the order. When `stockDeductedAt` is present, cancellation
+restores the saved quantities in product ID order, including for archived
+products. The status change, restoration, and audit event commit together.
+Orders with no recorded deduction can still be cancelled under those rules.
+Their cancellation records the reason and returns zero restored units. The
+admin dialog previews zero units and the order summary avoids claiming a
+historical restoration for an order with an unverified deduction.
+
+The application writes `Product.stockQuantity` during checkout, eligible
+cancellation with a recorded deduction, product creation, and deliberate
+admin stock edits. The existing admin edit compares the submitted original
+quantity in the update itself and returns 409 on a conflict. Metadata-only
+and archive edits omit stock. The schema initializes stock to zero when it
+is omitted. The Prisma seed sets stock to ten when inserting a product and
+omits stock when updating existing products.
+
+The `20261208120000_record_order_stock_deduction` migration adds one nullable
+column. Existing orders keep a null deduction marker, with no backfill or
+stock adjustments. Apply the migration over the direct Neon connection after
+approval, then release the checkout and cancellation changes together. Older
+app instances still create unmarked orders and use the previous restoration
+rule until they are replaced. The inventory dashboard and stock movement
+history are reserved for later phases.
+
+After `npm.cmd run build`, run `node --test tests/*.test.cjs`. The integration
+suites use disposable PGlite databases. They cover combined quantities,
+insufficient and archived stock, simultaneous checkout requests, a failed
+product decrement and a failed order insert, repeated and concurrent
+cancellations, legacy orders, and stale or concurrent admin stock changes.
+The migration and schema diff were also checked on disposable native
+PostgreSQL. A test transaction held the relevant row lock until both
+application requests were waiting, then released it to verify a single
+last-unit purchase, a single cancellation restoration, and an admin edit
+that preserved a concurrent checkout deduction.
+
+### Inventory Management — Phase 7.2
+
+Active administrators can open Inventory from the dashboard. The page lists
+active products with their category and current stock. All shows every
+active product. Out of stock means zero units, Low stock means one through
+five, and In stock starts at six. The product list shares the low-stock
+threshold with Inventory.
+
+Restock adds units with a bounded atomic increment. Correct count uses the
+PostgreSQL row version (`xmin`) captured with the displayed quantity. Any
+concurrent product update can invalidate the correction, including edits
+that leave the quantity unchanged. A conflict shows the latest count and
+lets the administrator review and submit again. Both writes require an
+active product and an active administrator. Successful changes refresh the
+quantity, badge, and filtered results. Phase 7.2 needs no migration.
+
+After building, run `node --test tests/admin-inventory.test.cjs` for the
+isolated inventory regression suite. Stock movement history is planned for
+Phase 7.3.
+
+### Inventory Management — Phase 7.3
+
+The StockMovement table starts empty. Checkout deductions, eligible
+cancellation restorations, Inventory restocks and corrections, and stock
+corrections in Edit Product each append one movement per affected product.
+Admin product creation and the Prisma seed record positive opening stock.
+The seed updates existing product metadata without changing its count.
+Failed operations, metadata-only edits, and unchanged counts add no rows.
+
+Each movement commits with the stock write and any associated order change.
+Atomic increments and decrements return the actual count after the write.
+Inventory corrections read the previous count while checking the row version
+and taking the product lock. Edit Product's conditional update verifies the
+previous count under the write lock. Manual actions snapshot the active
+administrator's ID and name from the server. Order movements retain the
+order ID and number. The database checks the signed change and rejects
+updates and deletions of movement rows.
+
+Inventory and Manage Products both link to stock history. The page checks
+active-admin access on every request and shows 20 movements per page, newest
+first. The sequence follows the order each product's writes acquire its
+row lock. Dates use Pakistan Standard Time. Archived products are reachable
+from Manage Products. Product snapshots preserve the history URL after an
+allowed permanent deletion. The existing order-item restriction still
+blocks deletion of products referenced by orders.
+
+Apply `20261208130000_add_stock_movement_history` over the direct Neon
+connection after approval and before releasing the updated stock writers.
+Run `npx.cmd prisma migrate deploy --config prisma7.config.ts` and regenerate
+Prisma Client before building the release. History begins when requests run
+through the updated application. The migration preserves existing balances
+and adds no historical movements.
+
+After building, run `node --test 'tests/*.test.cjs'` against the disposable
+test databases. The stock movement suite checks attribution, rollbacks,
+concurrent balances, archive and deletion, pagination, and authorization.
+
 ## 6. Important database relationships
 
 Category -> Product:

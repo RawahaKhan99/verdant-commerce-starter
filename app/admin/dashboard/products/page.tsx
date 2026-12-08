@@ -3,6 +3,7 @@ import DeleteProductButton from "./delete-product-button";
 import Link from "next/link";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { lowStockThreshold } from "@/lib/inventory";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Plus, Pencil, Package } from "lucide-react";
 import type { Metadata } from "next";
@@ -57,7 +58,7 @@ export default async function AdminProductsPage() {
   const lowStock = products.filter(
     (product) =>
       product.stockQuantity > 0 &&
-      product.stockQuantity <= 5
+      product.stockQuantity <= lowStockThreshold
   ).length;
 
   return (
@@ -196,7 +197,7 @@ export default async function AdminProductsPage() {
 
                   const isLowStock =
                     product.stockQuantity > 0 &&
-                    product.stockQuantity <= 5;
+                    product.stockQuantity <= lowStockThreshold;
 
                   return (
                     <tr
@@ -290,6 +291,15 @@ export default async function AdminProductsPage() {
                           >
                             <Pencil size={14} />
                             Edit
+                          </Link>
+
+                          <Link
+                            href={`/admin/inventory/${encodeURIComponent(product.id)}/history`}
+                            prefetch={false}
+                            aria-label={`Stock history for ${product.name}`}
+                            className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                          >
+                            History
                           </Link>
 
                           {/* Archive or Restore */}

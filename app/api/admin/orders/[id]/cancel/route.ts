@@ -5,12 +5,53 @@ import { getAdminIdentity } from "@/lib/admin-auth";
 import { getCancellationBlock, readCancellationReason } from "@/lib/order-cancellation";
 import { isOrderStatus, isValidOrderId } from "@/lib/order-status";
 import { prisma } from "@/lib/prisma";
+import { stockMovement } from "@/lib/stock-movement";
 import { isOrderMutationOriginAllowed, orderMutationError, staleOrderResponse } from "../../mutation";
 
 export const runtime = "nodejs";
 
 const maxStock = 2_147_483_647;
 class InventoryRestorationError extends Error {}
+
+async function restoreStock(tx: Prisma.TransactionClient, attribution: {
+  orderId: string;
+  orderNumber: string;
+  adminId: string;
+  adminName: string;
+}) {
+  const items = await tx.orderItem.findMany({
+    where: { orderId: attribution.orderId },
+    select: { productId: true, quantity: true },
+  });
+  if (items.length === 0) throw new InventoryRestorationError();
+
+  const quantities = new Map<string, number>();
+  let restoredUnits = 0;
+  for (const item of items) {
+    const quantity = (quantities.get(item.productId) ?? 0) + item.quantity;
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || quantity > maxStock) {
+      throw new InventoryRestorationError();
+    }
+    quantities.set(item.productId, quantity);
+    restoredUnits += item.quantity;
+  }
+
+  // Checkout acquires these same product locks in product ID order.
+  const productSlugs: string[] = [];
+  const movements: Prisma.StockMovementCreateManyInput[] = [];
+  for (const [productId, quantity] of [...quantities].sort(([a], [b]) => a.localeCompare(b))) {
+    const [product] = await tx.product.updateManyAndReturn({
+      where: { id: productId, stockQuantity: { gte: 0, lte: maxStock - quantity } },
+      data: { stockQuantity: { increment: quantity } },
+      select: { id: true, name: true, slug: true, stockQuantity: true },
+    });
+    if (!product) throw new InventoryRestorationError();
+    productSlugs.push(product.slug);
+    movements.push(stockMovement(product, product.stockQuantity - quantity, "CANCELLATION_RESTORATION", attribution));
+  }
+  await tx.stockMovement.createMany({ data: movements });
+  return { restoredUnits, productSlugs };
+}
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!isOrderMutationOriginAllowed(request)) {
@@ -48,41 +89,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const blocked = getCancellationBlock(current);
       if (blocked) return { kind: "blocked", error: blocked } as const;
 
-      const [order] = await tx.order.updateManyAndReturn({
+      const [updatedOrder] = await tx.order.updateManyAndReturn({
         where: { id, status: expectedStatus, paymentMethod: current.paymentMethod, paymentStatus: current.paymentStatus },
         data: { status: "CANCELLED" },
-        select: { status: true, updatedAt: true },
+        select: { status: true, updatedAt: true, stockDeductedAt: true, orderNumber: true },
       });
-      if (!order) return { kind: "stale" } as const;
+      if (!updatedOrder) return { kind: "stale" } as const;
+      const { stockDeductedAt, orderNumber, ...order } = updatedOrder;
 
-      const items = await tx.orderItem.findMany({
-        where: { orderId: id },
-        select: { productId: true, quantity: true },
-      });
-      if (items.length === 0) throw new InventoryRestorationError();
-
-      const quantities = new Map<string, number>();
-      let restoredUnits = 0;
-      for (const item of items) {
-        const quantity = (quantities.get(item.productId) ?? 0) + item.quantity;
-        if (!Number.isInteger(item.quantity) || item.quantity <= 0 || quantity > maxStock) {
-          throw new InventoryRestorationError();
-        }
-        quantities.set(item.productId, quantity);
-        restoredUnits += item.quantity;
-      }
-
-      // Checkout acquires these same product locks in product ID order.
-      const productSlugs: string[] = [];
-      for (const [productId, quantity] of [...quantities].sort(([a], [b]) => a.localeCompare(b))) {
-        const [product] = await tx.product.updateManyAndReturn({
-          where: { id: productId, stockQuantity: { gte: 0, lte: maxStock - quantity } },
-          data: { stockQuantity: { increment: quantity } },
-          select: { slug: true },
-        });
-        if (!product) throw new InventoryRestorationError();
-        productSlugs.push(product.slug);
-      }
+      // A legacy order can be cancelled even when its stock deduction is unverified.
+      const restoration = stockDeductedAt
+        ? await restoreStock(tx, { orderId: id, orderNumber, adminId: admin.adminId, adminName: admin.adminName })
+        : { restoredUnits: 0, productSlugs: [] };
 
       await tx.orderStatusHistory.create({
         data: {
@@ -95,7 +113,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           cancellationNote: cancellation.note,
         },
       });
-      return { kind: "cancelled", order, restoredUnits, productSlugs } as const;
+      return { kind: "cancelled", order, ...restoration } as const;
     }, { isolationLevel: "ReadCommitted", maxWait: 10000, timeout: 20000 });
 
     if (result.kind === "missing") return orderMutationError("Order not found.", 404);
@@ -104,10 +122,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     revalidatePath("/admin/dashboard/orders");
     revalidatePath(`/admin/dashboard/orders/${id}`);
-    revalidatePath("/admin/dashboard/products");
-    revalidatePath("/products");
-    for (const slug of result.productSlugs) {
-      revalidatePath(`/products/${encodeURIComponent(slug)}`);
+    if (result.productSlugs.length > 0) {
+      revalidatePath("/admin/dashboard/products");
+      revalidatePath("/products");
+      for (const slug of result.productSlugs) {
+        revalidatePath(`/products/${encodeURIComponent(slug)}`);
+      }
     }
     return NextResponse.json({ order: result.order, restoredUnits: result.restoredUnits });
   } catch (error) {

@@ -2,7 +2,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function getAdminIdentity(): Promise<
-  { access: "unauthenticated" | "forbidden" } | { access: "authorized"; adminId: string }
+  { access: "unauthenticated" | "forbidden" } | { access: "authorized"; adminId: string; adminName: string }
 > {
   const session = await auth();
   const email = session?.user?.email;
@@ -11,10 +11,12 @@ export async function getAdminIdentity(): Promise<
 
   const admin = await prisma.admin.findUnique({
     where: { email },
-    select: { id: true, isActive: true },
+    select: { id: true, name: true, isActive: true },
   });
 
-  return admin?.isActive ? { access: "authorized", adminId: admin.id } : { access: "forbidden" };
+  return admin?.isActive
+    ? { access: "authorized", adminId: admin.id, adminName: admin.name }
+    : { access: "forbidden" };
 }
 
 export async function getAdminAccess() {

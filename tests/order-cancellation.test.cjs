@@ -157,6 +157,28 @@ test("cancellation restores inventory once and records the authenticated actor",
   assert.match(listing, /Pending orders<\/dt><dd[^>]*>0<\/dd>/);
   assert.match(listing, /Orders requiring attention<\/dt><dd[^>]*>0<\/dd>/);
 
+  await db.exec(`
+    INSERT INTO "Order" (id,"orderNumber","customerName","customerPhone","addressLine1",city,province,subtotal,total,"updatedAt")
+    VALUES ('legacy','VC-LEGACY','Fixture','03000000000','Fixture','Test','Test',12.35,12.35,now());
+    INSERT INTO "OrderItem" (id,"orderId","productId","productName","productSlug","unitPrice",quantity,"lineTotal")
+    VALUES ('legacy-item','legacy','a','Fixture A','fixture-a',12.35,1,12.35);
+  `);
+  assert.equal((await order("legacy")).stockDeductedAt, null);
+  const legacyDetails = await page(listingPath + "/legacy");
+  assert.match(legacyDetails, /checkout deduction is unverified/);
+  assert.match(legacyDetails, /Units to restore<\/dt><dd[^>]*>0<\/dd>/);
+  const legacyCancellation = await cancel("legacy");
+  assert.equal(legacyCancellation.status, 200);
+  assert.equal(legacyCancellation.body.restoredUnits, 0);
+  assert.equal((await order("legacy")).status, "CANCELLED");
+  assert.equal((await order("legacy")).stockDeductedAt, null);
+  assert.equal((await cancel("legacy")).status, 409);
+  assert.equal((await audits("legacy")).length, 1);
+  assert.deepEqual(await stock(), [100, 100]);
+  const legacyCancelledDetails = await page(listingPath + "/legacy");
+  assert.match(legacyCancelledDetails, /Inventory restoration details are unavailable/);
+  assert.doesNotMatch(legacyCancelledDetails, /Units returned to stock/);
+
   const confirmed = await checkout();
   assert.equal((await advance(confirmed.id, "PENDING", "CONFIRMED")).status, 200);
   const concurrent = await Promise.all([
@@ -171,7 +193,7 @@ test("cancellation restores inventory once and records the authenticated actor",
   const processing = await checkout(multiple);
   assert.equal((await advance(processing.id, "PENDING", "CONFIRMED")).status, 200);
   assert.equal((await advance(processing.id, "CONFIRMED", "PROCESSING")).status, 200);
-  // A disposable order with two lines for the same product models older imported orders.
+  // A split snapshot with a verified deduction exercises aggregation during restoration.
   await db.query(`UPDATE "OrderItem" SET quantity=1, "lineTotal"="unitPrice" WHERE "orderId"=$1 AND "productId"='a'`, [processing.id]);
   await db.query(`
     INSERT INTO "OrderItem" (id,"orderId","productId","productName","productSlug","unitPrice",quantity,"lineTotal")
@@ -267,6 +289,17 @@ test("cancellation restores inventory once and records the authenticated actor",
   assert.equal((await editProduct(null, beforeEdit)).status, 400, "Null must not be treated as zero");
   assert.equal((await editProduct(beforeEdit + 5, beforeEdit)).status, 200);
   assert.equal((await stock())[0], beforeEdit + 5);
+
+  const [beforeConcurrentEdit] = await stock();
+  const [concurrentEdit, concurrentCheckout] = await Promise.all([
+    editProduct(beforeConcurrentEdit + 5, beforeConcurrentEdit),
+    checkout([{ productId: "a", quantity: 1 }]),
+  ]);
+  assert.ok([200, 409].includes(concurrentEdit.status));
+  const stockAfterEdit = beforeConcurrentEdit + (concurrentEdit.status === 200 ? 5 : 0);
+  assert.equal((await stock())[0], stockAfterEdit - 1);
+  assert.equal((await cancel(concurrentCheckout.id)).status, 200);
+  assert.equal((await stock())[0], stockAfterEdit);
 
   const inconsistent = await checkout();
   await db.query('UPDATE "OrderItem" SET quantity=0 WHERE "orderId"=$1', [inconsistent.id]);

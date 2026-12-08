@@ -63,7 +63,6 @@ export default async function AdminDashboardPage() {
             { title: "Total Products", value: "Coming soon" },
             { title: "Total Orders", value: "Coming soon" },
             { title: "Pending Orders", value: "Coming soon" },
-            { title: "Inventory", value: "Coming soon" },
           ].map((item) => (
             <div
               key={item.title}
@@ -105,6 +104,13 @@ export default async function AdminDashboardPage() {
               className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
             >
               View Orders
+            </Link>
+            <Link
+              href="/admin/inventory"
+              prefetch={false}
+              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+            >
+              Inventory
             </Link>
           </div>
         </section>

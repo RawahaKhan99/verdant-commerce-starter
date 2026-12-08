@@ -1,36 +1,24 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { getAdminAccess, getAdminIdentity } from "@/lib/admin-auth";
+import { isAdminMutationOriginAllowed } from "@/lib/admin-mutation-origin";
+import { maxStockQuantity } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
+import { stockMovement } from "@/lib/stock-movement";
 
 export const runtime = "nodejs";
-
-// Verify that the requester is an active administrator.
-async function isAuthorizedAdmin() {
-  const session = await auth();
-
-  if (!session?.user?.email) {
-    return false;
-  }
-
-  const admin = await prisma.admin.findUnique({
-    where: {
-      email: session.user.email,
-    },
-    select: {
-      isActive: true,
-    },
-  });
-
-  return admin?.isActive === true;
-}
 
 // UPDATE EXISTING PRODUCT
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isAuthorizedAdmin())) {
+  if (!isAdminMutationOriginAllowed(request)) {
+    return NextResponse.json({ error: "Send product changes from the admin dashboard." }, { status: 403 });
+  }
+
+  const admin = await getAdminIdentity();
+  if (admin.access !== "authorized") {
     return NextResponse.json(
       { error: "Unauthorized or inactive administrator." },
       { status: 403 }
@@ -91,11 +79,11 @@ export async function PUT(
       typeof stockQuantity !== "number" ||
       !Number.isInteger(stockQuantity) ||
       stockQuantity < 0 ||
-      stockQuantity > 2_147_483_647 ||
+      stockQuantity > maxStockQuantity ||
       typeof expectedStockQuantity !== "number" ||
       !Number.isInteger(expectedStockQuantity) ||
       expectedStockQuantity < 0 ||
-      expectedStockQuantity > 2_147_483_647 ||
+      expectedStockQuantity > maxStockQuantity ||
       !Array.isArray(details) ||
       !details.every(
         (detail) =>
@@ -123,22 +111,33 @@ export async function PUT(
     }
 
     const changesStock = stockQuantity !== expectedStockQuantity;
-    const [product] = await prisma.product.updateManyAndReturn({
-      // Leave stock out of metadata edits. For a stock edit, compare under the update's row lock.
-      where: changesStock ? { id, stockQuantity: expectedStockQuantity } : { id },
-      data: {
-        name,
-        slug,
-        categoryId,
-        price,
-        oldPrice,
-        badge: badge || null,
-        image,
-        description,
-        details: details.map((detail: string) => detail.trim()),
-        ...(changesStock ? { stockQuantity } : {}),
-      },
-    });
+    const product = await prisma.$transaction(async (tx) => {
+      const [updated] = await tx.product.updateManyAndReturn({
+        // The guard establishes the actual previous count under the update's row lock.
+        where: changesStock ? { id, stockQuantity: expectedStockQuantity } : { id },
+        data: {
+          name,
+          slug,
+          categoryId,
+          price,
+          oldPrice,
+          badge: badge || null,
+          image,
+          description,
+          details: details.map((detail: string) => detail.trim()),
+          ...(changesStock ? { stockQuantity } : {}),
+        },
+      });
+      if (updated && changesStock) {
+        await tx.stockMovement.create({
+          data: stockMovement(updated, expectedStockQuantity, "COUNT_CORRECTION", {
+            adminId: admin.adminId,
+            adminName: admin.adminName,
+          }),
+        });
+      }
+      return updated;
+    }, { isolationLevel: "ReadCommitted" });
     if (!product) {
       const exists = await prisma.product.findUnique({ where: { id }, select: { id: true } });
       return exists
@@ -193,7 +192,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isAuthorizedAdmin())) {
+  if ((await getAdminAccess()) !== "authorized") {
     return NextResponse.json(
       { error: "Unauthorized or inactive administrator." },
       { status: 403 }

@@ -37,6 +37,32 @@ enum OrderCancellationReason {
   OTHER
 }
 
+enum StockMovementReason {
+  ORDER_DEDUCTION
+  CANCELLATION_RESTORATION
+  ADMIN_RESTOCK
+  COUNT_CORRECTION
+  OPENING_STOCK
+}
+
+model StockMovement {
+  id             BigInt              @id @default(autoincrement())
+  // Keep identifiers and display names after a referenced record is deleted.
+  productId      String
+  productName    String
+  quantityChange BigInt
+  quantityBefore Int
+  quantityAfter  Int
+  reason         StockMovementReason
+  orderId        String?
+  orderNumber    String?
+  adminId        String?
+  adminName      String?
+  createdAt      DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+
+  @@index([productId, id(sort: Desc)])
+}
+
 model Category {
   id        String    @id @default(cuid())
   name      String    @unique
@@ -96,6 +122,9 @@ model Order {
   status        OrderStatus   @default(PENDING)
   paymentMethod PaymentMethod @default(COD)
   paymentStatus PaymentStatus @default(PENDING)
+
+  // Recorded only when the checkout transaction deducts stock.
+  stockDeductedAt DateTime?
 
   items OrderItem[]
   statusHistory OrderStatusHistory[]

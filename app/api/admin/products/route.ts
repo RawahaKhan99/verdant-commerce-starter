@@ -1,17 +1,24 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminAccess } from "@/lib/admin-auth";
+import { getAdminIdentity } from "@/lib/admin-auth";
+import { isAdminMutationOriginAllowed } from "@/lib/admin-mutation-origin";
+import { maxStockQuantity } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
+import { stockMovement } from "@/lib/stock-movement";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
+  if (!isAdminMutationOriginAllowed(request)) {
+    return NextResponse.json({ error: "Send product changes from the admin dashboard." }, { status: 403 });
+  }
+
   try {
-    const access = await getAdminAccess();
-    if (access !== "authorized") {
+    const admin = await getAdminIdentity();
+    if (admin.access !== "authorized") {
       return NextResponse.json(
         { error: "An active administrator account is required." },
-        { status: access === "unauthenticated" ? 401 : 403 }
+        { status: admin.access === "unauthenticated" ? 401 : 403 }
       );
     }
 
@@ -66,6 +73,7 @@ export async function POST(request: NextRequest) {
         (!Number.isFinite(oldPrice) || oldPrice < 0)) ||
       !Number.isInteger(stockQuantity) ||
       stockQuantity < 0 ||
+      stockQuantity > maxStockQuantity ||
       !Array.isArray(details) ||
       !details.every(
         (detail) => typeof detail === "string" && detail.trim()
@@ -91,21 +99,29 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Create the product in PostgreSQL.
-    const product = await prisma.product.create({
-      data: {
-        name,
-        slug,
-        categoryId,
-        price,
-        oldPrice,
-        rating: 0,
-        reviews: 0,
-        badge: badge || null,
-        image,
-        description,
-        details: details.map((detail: string) => detail.trim()),
-        stockQuantity,
-      },
+    const product = await prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          name,
+          slug,
+          categoryId,
+          price,
+          oldPrice,
+          rating: 0,
+          reviews: 0,
+          badge: badge || null,
+          image,
+          description,
+          details: details.map((detail: string) => detail.trim()),
+          stockQuantity,
+        },
+      });
+      if (created.stockQuantity > 0) {
+        await tx.stockMovement.create({
+          data: stockMovement(created, 0, "OPENING_STOCK", { adminId: admin.adminId, adminName: admin.adminName }),
+        });
+      }
+      return created;
     });
 
     return NextResponse.json(

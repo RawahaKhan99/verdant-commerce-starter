@@ -26,6 +26,7 @@ async function getOrder(id: string) {
     where: { id },
     select: {
       id: true, orderNumber: true, createdAt: true, updatedAt: true, status: true,
+      stockDeductedAt: true,
       paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true,
       customerName: true, customerPhone: true, customerEmail: true,
       addressLine1: true, addressLine2: true, city: true, province: true, postalCode: true, deliveryInstructions: true,
@@ -101,12 +102,12 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
   const firstRecordedStatus = order.statusHistory[0]?.fromStatus ?? order.status;
   const cancellation = order.statusHistory.find(event => event.toStatus === "CANCELLED" && event.cancellationReason);
   const cancellationSummary = order.status === "CANCELLED"
-    ? cancellation
+    ? cancellation && order.stockDeductedAt
       ? `Order cancelled. Units returned to stock: ${units.toLocaleString("en-PK")}.`
       : "Order cancelled. Inventory restoration details are unavailable."
     : undefined;
   const blocked = getCancellationBlock(order) ??
-    (order.items.length === 0 || order.items.some(item => item.quantity <= 0)
+    (order.stockDeductedAt && (order.items.length === 0 || order.items.some(item => item.quantity <= 0))
       ? "The saved order quantities could not be verified for inventory restoration."
       : undefined);
   return (
@@ -146,7 +147,7 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
         status={order.status}
         statusLabel={orderStatusLabels[order.status]}
         total={money(order.total)}
-        units={units}
+        unitsToRestore={order.stockDeductedAt ? units : 0}
         blocked={blocked}
         summary={cancellationSummary}
       />

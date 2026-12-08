@@ -6,6 +6,7 @@ const { readdirSync, readFileSync } = require("node:fs");
 const { createServer } = require("node:net");
 const { join } = require("node:path");
 const { hash } = require("bcryptjs");
+const { Client } = require("pg");
 const { PGlite } = require("@electric-sql/pglite");
 const { PGLiteSocketServer } = require("@electric-sql/pglite-socket");
 
@@ -72,7 +73,12 @@ async function login(origin, email, password) {
 async function startIsolatedApp(t, email, { useRequestOrigin = false } = {}) {
   const db = await PGlite.create();
   const socket = new PGLiteSocketServer({ db, host: "127.0.0.1", port: 0, maxConnections: 10 });
-  t.after(async () => { await socket.stop(); await db.close(); });
+  let fixtures;
+  t.after(async () => {
+    await fixtures?.end();
+    await socket.stop();
+    await db.close();
+  });
   const migrations = "prisma/migrations";
   for (const entry of readdirSync(migrations, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
     await db.exec(readFileSync(join(migrations, entry.name, "migration.sql"), "utf8"));
@@ -81,8 +87,13 @@ async function startIsolatedApp(t, email, { useRequestOrigin = false } = {}) {
   await db.query('INSERT INTO "Admin" (id, name, email, "passwordHash", "updatedAt") VALUES ($1,$2,$3,$4,now())',
     ["fixture", "Test Admin", email, await hash(password, 4)]);
   await socket.start();
-  const origin = await startApp(t, socket.getServerConn(), useRequestOrigin);
-  return { db, origin, password };
+  const databaseAddress = socket.getServerConn();
+  // Fixture queries share the socket queue so they wait for application transactions to finish.
+  fixtures = new Client({ connectionString: "postgresql://postgres@" + databaseAddress + "/postgres" });
+  await fixtures.connect();
+  const query = fixtures.query.bind(fixtures);
+  const origin = await startApp(t, databaseAddress, useRequestOrigin);
+  return { db: { query, exec: query }, origin, password };
 }
 
 module.exports = { login, startIsolatedApp };

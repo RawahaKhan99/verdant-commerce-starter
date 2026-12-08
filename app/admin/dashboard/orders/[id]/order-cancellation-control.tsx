@@ -12,13 +12,13 @@ const secondary = `${button} border border-gray-200 bg-white text-gray-800 hover
 const destructive = `${button} bg-red-700 text-white hover:bg-red-800`;
 const field = `mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm ${focus}`;
 
-export default function OrderCancellationControl({ orderId, orderNumber, status, statusLabel, total, units, blocked, summary }: {
+export default function OrderCancellationControl({ orderId, orderNumber, status, statusLabel, total, unitsToRestore, blocked, summary }: {
   orderId: string;
   orderNumber: string;
   status: OrderStatus;
   statusLabel: string;
   total: string;
-  units: number;
+  unitsToRestore: number;
   blocked?: string;
   summary?: string;
 }) {
@@ -85,7 +85,9 @@ export default function OrderCancellationControl({ orderId, orderNumber, status,
     <section className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6 print:hidden" aria-labelledby={id}>
       <h2 id={id} ref={heading} tabIndex={-1} className="text-lg font-semibold text-gray-800">Order Cancellation</h2>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-gray-600">{summary ?? blocked ?? "Cancel this order and return its purchased units to stock."}</p>
+        <p className="text-gray-600">{summary ?? blocked ?? (unitsToRestore > 0
+          ? "Cancel this order and return its purchased units to stock."
+          : "This order can be cancelled without a stock adjustment because its checkout deduction is unverified.")}</p>
         {!blocked && !conflict && (
           <button ref={trigger} type="button" disabled={busy} className={destructive} onClick={() => {
             setReason("");
@@ -122,9 +124,12 @@ export default function OrderCancellationControl({ orderId, orderNumber, status,
             <div><dt className="text-xs text-gray-600">Order number</dt><dd className="font-semibold">{orderNumber}</dd></div>
             <div><dt className="text-xs text-gray-600">Current status</dt><dd className="font-semibold">{statusLabel}</dd></div>
             <div><dt className="text-xs text-gray-600">Order total</dt><dd className="font-semibold">{total}</dd></div>
-            <div><dt className="text-xs text-gray-600">Units to restore</dt><dd className="font-semibold">{units.toLocaleString("en-PK")}</dd></div>
+            <div><dt className="text-xs text-gray-600">Units to restore</dt><dd className="font-semibold">{unitsToRestore.toLocaleString("en-PK")}</dd></div>
           </dl>
-          <p id={`${id}-warning`} className="mt-4 rounded-lg bg-red-50 p-3 text-red-800">Cancellation is permanent. Purchased units will be returned to stock.</p>
+          <p id={`${id}-warning`} className="mt-4 rounded-lg bg-red-50 p-3 text-red-800">
+            {unitsToRestore > 0 ? "Cancellation is permanent. Purchased units will be returned to stock."
+              : "Cancellation is permanent. The current stock quantity will be kept."}
+          </p>
           <form className="mt-4" onSubmit={cancelOrder}>
             <fieldset disabled={loading} className="space-y-3">
               <div>

@@ -111,6 +111,8 @@ model Order {
   province             String
   postalCode           String?
   deliveryInstructions String?
+  courierName          String?
+  trackingNumber       String?
 
   // Financial information
   subtotal    Decimal @db.Decimal(10, 2)

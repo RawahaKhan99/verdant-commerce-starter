@@ -77,17 +77,7 @@ export default async function EditProductPage({
   };
 
   return (
-    <main className="min-h-screen bg-[#f4f7f2]">
-
-      <header className="border-b bg-white px-6 py-5">
-        <h1 className="text-xl font-bold text-green-800">
-          Verdant Commerce
-        </h1>
-
-        <p className="text-sm text-gray-500">
-          Edit Product
-        </p>
-      </header>
+    <main>
 
       <div className="mx-auto max-w-3xl px-6 py-10">
 
@@ -99,9 +89,9 @@ export default async function EditProductPage({
             ← Back to Products
           </a>
 
-          <h2 className="mt-5 text-2xl font-bold text-gray-800">
+          <h1 className="mt-5 text-2xl font-bold text-gray-800">
             Edit Product
-          </h2>
+          </h1>
 
           <p className="mt-2 text-sm text-gray-500">
             Update the information for {product.name}.

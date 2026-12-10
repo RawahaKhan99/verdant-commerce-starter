@@ -44,7 +44,8 @@ test("admin order listing through the built Next.js application", { timeout: 120
 
   assert.match(await listing(), /No orders yet/);
   const dashboard = await fetch(origin + "/admin/dashboard", { headers: { cookie } });
-  assert.match(await dashboard.text(), /href="\/admin\/dashboard\/orders"[^>]*>View Orders<\/a>/);
+  const navigation = (await dashboard.text()).match(/<nav aria-label="Admin navigation"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+  assert.match(navigation, /<a\b[^>]*href="\/admin\/dashboard\/orders"[^>]*>(?:<svg\b.*?<\/svg>)?Orders<\/a>/s);
 
   await db.exec(`
     INSERT INTO "Category" (id, name, slug, "updatedAt") VALUES ('c', 'Order fixtures', 'order-fixtures', now());

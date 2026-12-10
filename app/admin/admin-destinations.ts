@@ -1,0 +1,18 @@
+import { ClipboardList, Clock3, FolderPlus, LayoutDashboard, Package, PackagePlus, Shapes, Warehouse } from "lucide-react";
+
+export const adminSections = [
+  { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, keywords: "home overview reports analytics earnings revenue sales profits expense" },
+  { name: "Products", href: "/admin/dashboard/products", icon: Package, keywords: "manage catalogue catalog items prices edit archive restore" },
+  { name: "Categories", href: "/admin/dashboard/categories", icon: Shapes, keywords: "manage category collections groups edit" },
+  { name: "Orders", href: "/admin/dashboard/orders", icon: ClipboardList, keywords: "view orders fulfillment payments delivery cancellation COD" },
+  { name: "Inventory", href: "/admin/inventory", icon: Warehouse, keywords: "stock levels quantities restock correct count history movements" },
+];
+
+export const pendingOrdersHref = "/admin/dashboard/orders?status=PENDING";
+
+export const searchablePages = [
+  ...adminSections,
+  { name: "Add Product", href: "/admin/dashboard/products/new", icon: PackagePlus, keywords: "new create product catalogue item" },
+  { name: "Create Category", href: "/admin/dashboard/categories/new", icon: FolderPlus, keywords: "new add category categories collection group" },
+  { name: "Pending Orders", href: pendingOrdersHref, icon: Clock3, keywords: "awaiting confirmation pending orders" },
+];

@@ -1,4 +1,3 @@
-import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isActiveAdmin } from "@/lib/admin-auth";
@@ -31,30 +30,14 @@ export default async function AdminCategoriesPage() {
     });
 
   return (
-    <main className="min-h-screen bg-[#f4f7f2]">
-      <header className="border-b bg-white px-6 py-5">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-green-800">Verdant Commerce</h1>
-            <p className="text-sm text-gray-500">Category Management</p>
-          </div>
-
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-            Dashboard
-          </Link>
-        </div>
-      </header>
+    <main>
 
       <section className="mx-auto max-w-7xl px-6 py-10" aria-labelledby="categories-heading">
         <div className="mb-8 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h2 id="categories-heading" className="text-2xl font-bold text-gray-800">
+            <h1 id="categories-heading" className="text-2xl font-bold text-gray-800">
               Categories
-            </h2>
+            </h1>
             <p className="mt-2 text-sm text-gray-500">
               Only empty categories can be deleted. Product counts include archived products.
             </p>

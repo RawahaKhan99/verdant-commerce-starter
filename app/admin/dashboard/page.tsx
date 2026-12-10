@@ -1,121 +1,53 @@
-
-import { auth, signOut } from "@/auth";
+import type { Metadata } from "next";
+import { ArrowUpRight, CalendarDays, ClipboardList, Clock3, Package } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import type { Metadata } from "next";
+import { isActiveAdmin } from "@/lib/admin-auth";
+import { pendingOrdersHref } from "../admin-destinations";
+import { getDashboardMetrics } from "./dashboard-query";
+import { getSalesReport } from "./report-week";
+import SalesReports from "./sales-reports";
 
 export const metadata: Metadata = { title: "Dashboard" };
+export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
-  const session = await auth();
-
-  // Protect the dashboard from unauthenticated visitors.
-  if (!session?.user) {
-    redirect("/admin/login");
-  }
-
+  const active = await isActiveAdmin().catch(() => {
+    console.error("Unable to verify dashboard access.");
+    return null;
+  });
+  if (active === false) redirect("/admin/login");
+  const metrics = active ? await getDashboardMetrics() : null;
+  const now = new Date();
+  const report = getSalesReport(metrics?.hasUndatedSales ?? null, now);
+  const cards = [
+    { name: "Total Products", description: "Active catalogue", value: metrics?.products, icon: Package, href: "/admin/dashboard/products" },
+    { name: "Total Orders", description: "All order statuses", value: metrics?.totalOrders, icon: ClipboardList, href: "/admin/dashboard/orders" },
+    { name: "Pending Orders", description: "Awaiting confirmation", value: metrics?.pendingOrders, icon: Clock3, href: pendingOrdersHref },
+  ];
   return (
-    <main className="min-h-screen bg-[#f4f7f2]">
-
-      {/* Header */}
-      <header className="flex items-center justify-between border-b bg-white px-6 py-5">
-        <div>
-          <h1 className="text-xl font-bold text-green-800">
-            Verdant Commerce
-          </h1>
-          <p className="text-sm text-gray-500">
-            Administration Panel
-          </p>
-        </div>
-
-        <form
-          action={async () => {
-            "use server";
-            await signOut({ redirectTo: "/admin/login" });
-          }}
-        >
-          <button
-            type="submit"
-            className="rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white hover:bg-green-900"
-          >
-            Sign Out
-          </button>
-        </form>
+    <main className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="font-[Georgia,serif] text-4xl tracking-tight text-forest sm:text-[42px]">Dashboard</h1>
+        <p className="flex items-center gap-2 text-sm text-[#506254]">
+          <CalendarDays size={16} aria-hidden="true" />
+          <time dateTime={report.days[6].iso}>{now.toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short", year: "numeric" })} · PKT</time>
+        </p>
       </header>
-
-      {/* Dashboard content */}
-      <div className="mx-auto max-w-7xl px-6 py-10">
-
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold text-gray-800">
-            Welcome, {session.user.name || "Administrator"}
-          </h2>
-
-          <p className="mt-2 text-gray-500">
-            Manage your store operations from here.
-          </p>
-        </div>
-
-        {/* Overview cards */}
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-
-          {[
-            { title: "Total Products", value: "Coming soon" },
-            { title: "Total Orders", value: "Coming soon" },
-            { title: "Pending Orders", value: "Coming soon" },
-          ].map((item) => (
-            <div
-              key={item.title}
-              className="rounded-xl border border-gray-100 bg-white p-6 shadow-sm"
-            >
-              <p className="text-sm font-medium text-gray-500">
-                {item.title}
-              </p>
-
-              <p className="mt-4 text-xl font-semibold text-gray-800">
-                {item.value}
-              </p>
-            </div>
-          ))}
-
-        </div>
-
-        {/* Welcome section */}
-        <section className="mt-8 rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
-          <h3 className="text-lg font-semibold text-gray-800">
-            Admin Panel Overview
-          </h3>
-
-          <p className="mt-2 text-sm leading-6 text-gray-500">
-            Your administrative workspace is ready.
-            Manage categories and browse customer orders.
-          </p>
-
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Link
-              href="/admin/dashboard/categories"
-              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900"
-            >
-              Manage Categories
-            </Link>
-            <Link
-              href="/admin/dashboard/orders"
-              prefetch={false}
-              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
-            >
-              View Orders
-            </Link>
-            <Link
-              href="/admin/inventory"
-              prefetch={false}
-              className="inline-flex rounded-lg bg-green-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
-            >
-              Inventory
-            </Link>
-          </div>
-        </section>
-
+      <div aria-label="Store totals" role="group" className="grid gap-3 sm:grid-cols-3 xl:gap-5">
+        {cards.map(({ name, description, value, icon: Icon, href }) => (
+          <Link key={name} href={href} prefetch={false}
+            className="group relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 rounded-2xl border border-[#dce5dc] bg-white px-4 py-4 shadow-sm transition-colors hover:border-leaf focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest xl:px-5">
+            <span className="row-span-3 grid h-10 w-10 place-items-center rounded-xl bg-mint text-forest sm:row-span-1 sm:h-8 sm:w-8"><Icon size={18} strokeWidth={1.7} aria-hidden="true" /></span>
+            <ArrowUpRight size={15} aria-hidden="true" className="absolute right-4 top-4 text-[#617665] group-hover:text-forest" />
+            <span className="block pr-3 text-sm font-semibold text-gray-700">{name}</span>
+            <span className={`block font-semibold leading-tight tracking-tight text-forest tabular-nums sm:col-span-2 sm:mt-2 ${value == null ? "text-lg" : "text-3xl"}`}>{value?.toLocaleString("en-PK") ?? "Unavailable"}</span>
+            <span className="mt-1 block text-xs text-gray-600 sm:col-span-2">{description}</span>
+          </Link>
+        ))}
       </div>
+      {cards.some(card => card.value == null) && <p role="status" className="mt-3 text-sm text-gray-600">Some store counts could not be loaded. Reload to try again.</p>}
+      <SalesReports report={report} />
     </main>
   );
 }

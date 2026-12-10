@@ -73,16 +73,11 @@ export default async function OrderDetails({ params, searchParams }: {
     if (order === null) notFound();
   }
   return (
-    <main className="min-h-screen bg-[#f4f7f2] text-sm text-gray-800 [overflow-wrap:anywhere] print:min-h-0 print:bg-white">
-      <header className="border-b bg-white px-4 py-5 print:hidden">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-          <div><p className="text-xl font-bold text-green-800">Verdant Commerce</p><p className="text-gray-600">Order Management</p></div>
-          <Link href={back} prefetch={false} className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 font-medium hover:bg-gray-50 focus-visible:outline-green-800">
-            <ArrowLeft size={16} aria-hidden="true" />Back to Orders
-          </Link>
-        </div>
-      </header>
+    <main className="text-sm text-gray-800 [overflow-wrap:anywhere]">
       <div className="mx-auto max-w-7xl space-y-5 px-4 py-8 sm:px-6 print:max-w-none print:space-y-3 print:p-0">
+        <Link href={back} prefetch={false} className="inline-flex items-center gap-2 rounded text-sm font-medium text-forest hover:underline focus-visible:outline-green-800 print:hidden">
+          <ArrowLeft size={16} aria-hidden="true" />Back to Orders
+        </Link>
         {order ? <OrderSummary order={order} /> : <p role="alert" className={card}>Unable to load order details. Please reload to try again.</p>}
       </div>
     </main>

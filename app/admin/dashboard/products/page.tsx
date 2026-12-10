@@ -5,7 +5,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { lowStockThreshold } from "@/lib/inventory";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Plus, Pencil, Package } from "lucide-react";
+import { Plus, Pencil, Package } from "lucide-react";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Manage Products" };
@@ -62,37 +62,15 @@ export default async function AdminProductsPage() {
   ).length;
 
   return (
-    <main className="min-h-screen bg-[#f4f7f2]">
-      {/* Header */}
-      <header className="border-b bg-white px-6 py-5">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-green-800">
-              Verdant Commerce
-            </h1>
-
-            <p className="text-sm text-gray-500">
-              Product Management
-            </p>
-          </div>
-
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-          >
-            <ArrowLeft size={16} />
-            Dashboard
-          </Link>
-        </div>
-      </header>
+    <main>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
         {/* Page heading and Add Product button */}
         <section className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-2xl font-bold text-gray-800">
+            <h1 className="text-2xl font-bold text-gray-800">
               Products
-            </h2>
+            </h1>
 
             <p className="mt-2 text-sm text-gray-500">
               View and manage your store products.

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { ArrowLeft, ClipboardList, Clock, Package } from "lucide-react";
-import Link from "next/link";
+import { ClipboardList, Clock, Package } from "lucide-react";
 import { redirect } from "next/navigation";
 import { isActiveAdmin } from "@/lib/admin-auth";
 import OrderFilters from "./order-filters";
@@ -37,25 +36,10 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   ] : [];
 
   return (
-    <main className="min-h-screen bg-[#f4f7f2]">
-      <header className="border-b bg-white px-4 py-5 sm:px-6">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-green-800">Verdant Commerce</h1>
-            <p className="text-sm text-gray-600">Order Management</p>
-          </div>
-          <Link
-            href="/admin/dashboard"
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-            Dashboard
-          </Link>
-        </div>
-      </header>
+    <main>
 
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10" aria-labelledby="orders-heading">
-        <h2 id="orders-heading" className="mb-6 text-2xl font-bold text-gray-800">Orders</h2>
+        <h1 id="orders-heading" className="mb-6 text-2xl font-bold text-gray-800">Orders</h1>
 
         {listing ? (
           <div className="space-y-6">

@@ -71,16 +71,12 @@ export default async function StockHistoryPage({ params, searchParams }: {
   const fromProducts = history && (!history.product || history.product.isArchived);
 
   return (
-    <main className="min-h-screen bg-[#f4f7f2] text-gray-800">
-      <header className="border-b bg-white px-4 py-5 sm:px-6">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <p className="text-xl font-bold text-green-800">Verdant Commerce</p>
-          <Link href={fromProducts ? "/admin/dashboard/products" : "/admin/inventory"} className={button}>
-            <ArrowLeft size={16} aria-hidden="true" /> {fromProducts ? "Back to Products" : "Back to Inventory"}
-          </Link>
-        </div>
-      </header>
+    <main className="text-gray-800">
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <Link href={fromProducts ? "/admin/dashboard/products" : "/admin/inventory"}
+          className="mb-5 inline-flex items-center gap-2 rounded text-sm font-medium text-forest hover:underline focus-visible:outline-green-800">
+          <ArrowLeft size={16} aria-hidden="true" /> {fromProducts ? "Back to Products" : "Back to Inventory"}
+        </Link>
         <h1 className="break-words text-2xl font-bold">Stock history</h1>
         {history ? (
           <>

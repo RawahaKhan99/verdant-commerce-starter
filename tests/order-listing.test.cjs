@@ -58,7 +58,7 @@ test("admin order listing through the built Next.js application", { timeout: 120
     body: JSON.stringify({
       customer: {
         name: "Amina Checkout", phone: "03001234987", email: "private-buyer@example.test",
-        addressLine1: "Private checkout address", city: "Test", province: "Test",
+        addressLine1: "Private checkout address", city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0,
       },
       items: [{ productId: "p1", quantity: 2, price: 1 }, { productId: "p2", quantity: 3, price: 1 }],
     }),

@@ -1,5 +1,7 @@
 
 "use client";
+import { useDelivery } from "@/components/delivery-selector";
+import { AddressSearch } from "@/components/address-search";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -14,7 +16,8 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const deliveryFee = 0;
+  const { selected, selector } = useDelivery();
+  const deliveryFee = (selected?.feePaisa ?? 0) / 100;
   const total = subtotal + deliveryFee;
 
   
@@ -23,7 +26,7 @@ async function handleSubmit(
 ) {
   event.preventDefault();
 
-  if (isSubmitting || items.length === 0) return;
+  if (!selected || isSubmitting || items.length === 0) return;
 
   setIsSubmitting(true);
   setErrorMessage("");
@@ -46,11 +49,10 @@ async function handleSubmit(
         formData.get("addressLine2") || ""
       ).trim(),
 
-      city: String(formData.get("city") || "").trim(),
-
-      province: String(
-        formData.get("province") || ""
-      ).trim(),
+      city: selected.city,
+      province: selected.province,
+      area: selected.area,
+      quotedFeePaisa: selected.feePaisa,
 
       postalCode: String(
         formData.get("postalCode") || ""
@@ -212,18 +214,8 @@ async function handleSubmit(
             </h2>
 
             <div style={{ display: "grid", gap: 18 }}>
-              <label>
-                Street address *
-                <input
-                  name="addressLine1"
-                  type="text"
-                  required
-                  maxLength={250}
-                  autoComplete="address-line1"
-                  placeholder="House number, street, area"
-                  className="checkout-input"
-                />
-              </label>
+              {selector}
+              <AddressSearch city={selected?.city ?? ""}/>
 
               <label>
                 Apartment, suite, etc. (optional)
@@ -235,54 +227,6 @@ async function handleSubmit(
                   className="checkout-input"
                 />
               </label>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 16,
-                }}
-              >
-                <label>
-                  City *
-                  <input
-                    name="city"
-                    type="text"
-                    required
-                    maxLength={100}
-                    autoComplete="address-level2"
-                    placeholder="e.g. Karachi"
-                    className="checkout-input"
-                  />
-                </label>
-
-                <label>
-                  Province *
-                  <select
-                    name="province"
-                    required
-                    defaultValue=""
-                    className="checkout-input"
-                  >
-                    <option value="" disabled>
-                      Select province
-                    </option>
-                    <option value="Sindh">Sindh</option>
-                    <option value="Punjab">Punjab</option>
-                    <option value="Khyber Pakhtunkhwa">
-                      Khyber Pakhtunkhwa
-                    </option>
-                    <option value="Balochistan">Balochistan</option>
-                    <option value="Islamabad">Islamabad</option>
-                    <option value="Gilgit-Baltistan">
-                      Gilgit-Baltistan
-                    </option>
-                    <option value="Azad Jammu and Kashmir">
-                      Azad Jammu and Kashmir
-                    </option>
-                  </select>
-                </label>
-              </div>
 
               <label>
                 Postal code (optional)
@@ -362,7 +306,7 @@ async function handleSubmit(
             <button
             type="submit"
             className="button-primary"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !selected}
             style={{
                 width: "100%",
                 marginTop: 30,
@@ -372,7 +316,7 @@ async function handleSubmit(
             >
             {isSubmitting
                 ? "Placing your order..."
-                : `Place order · ${formatPrice(total)}`}
+                : !selected ? "Select delivery area" : `Place order · ${formatPrice(total, 2)}`}
             </button>
           </form>
         </section>
@@ -433,13 +377,13 @@ async function handleSubmit(
           <div style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>Subtotal</span>
-              <strong>{formatPrice(subtotal)}</strong>
+              <strong>{formatPrice(subtotal, 2)}</strong>
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>Delivery</span>
               <strong>
-                {deliveryFee === 0 ? "Free" : formatPrice(deliveryFee)}
+                {!selected ? "Select area" : deliveryFee === 0 ? "Free" : formatPrice(deliveryFee, 2)}
               </strong>
             </div>
 
@@ -448,7 +392,7 @@ async function handleSubmit(
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <strong>Total</strong>
               <strong style={{ fontSize: 19, color: "#174d38" }}>
-                {formatPrice(total)}
+                {selected ? formatPrice(total, 2) : "—"}
               </strong>
             </div>
           </div>

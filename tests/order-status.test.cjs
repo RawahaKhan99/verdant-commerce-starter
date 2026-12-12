@@ -28,7 +28,7 @@ test("order fulfillment advances atomically with administrator audit history", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      customer: { name: "Status Fixture Buyer", phone: "03000000000", addressLine1: "Fixture", city: "Test", province: "Test" },
+      customer: { name: "Status Fixture Buyer", phone: "03000000000", addressLine1: "Fixture", city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0 },
       items: [{ productId: "p", quantity: 2 }],
     }),
   });

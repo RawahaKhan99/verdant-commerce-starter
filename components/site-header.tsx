@@ -1,4 +1,5 @@
 "use client";
+import { CartDelivery } from "./delivery-selector";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -120,7 +121,7 @@ export function SiteHeader() {
           </div>
           {items.length > 0 && <div className="drawer-footer">
             <div className="subtotal-row"><span>Subtotal</span><span>{formatPrice(subtotal)}</span></div>
-            <p className="drawer-note">Shipping and payment options are calculated at checkout. This demo cart does not place real orders.</p>
+            <CartDelivery subtotal={subtotal}/>
             <Link
               href="/checkout"
               className="button-primary"

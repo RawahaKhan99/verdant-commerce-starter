@@ -83,6 +83,8 @@ async function startIsolatedApp(t, email, { useRequestOrigin = false } = {}) {
   for (const entry of readdirSync(migrations, { withFileTypes: true }).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
     await db.exec(readFileSync(join(migrations, entry.name, "migration.sql"), "utf8"));
   }
+  await db.exec(`INSERT INTO "DeliveryZone" (id,province,city,area,"feePaisa",enabled)
+    VALUES ('local','sindh','karachi','fixture',0,true)`);
   const password = randomUUID();
   await db.query('INSERT INTO "Admin" (id, name, email, "passwordHash", "updatedAt") VALUES ($1,$2,$3,$4,now())',
     ["fixture", "Test Admin", email, await hash(password, 4)]);

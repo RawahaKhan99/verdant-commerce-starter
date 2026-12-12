@@ -1,3 +1,4 @@
+import { calculateDelivery } from "@/lib/delivery-rates";
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -289,6 +290,16 @@ export async function POST(request: NextRequest) {
           });
         }
 
+        // Serialize rate edits against the final quote and stock deduction.
+        await tx.$queryRaw`SELECT id FROM "DeliverySettings" WHERE id = 1 FOR SHARE`;
+        const zone = await calculateDelivery(tx, customer.city, customer.province, readString(input.area));
+        if (!zone) throw new OrderError("Delivery is unavailable for this area. Reload to check coverage.", 400);
+        if (input.quotedFeePaisa !== zone.feePaisa) {
+          throw new OrderError("Delivery fee changed. Reload checkout and review the new total.", 409);
+        }
+        const totalPaisa = subtotalPaisa + zone.feePaisa;
+        if (totalPaisa > 9_999_999_999) throw new OrderError("Order total exceeds the supported limit.", 400);
+
         // 5. Deduct stock conditionally.
         // If the product is archived or stock becomes
         // insufficient, the transaction is rolled back.
@@ -337,8 +348,9 @@ export async function POST(request: NextRequest) {
               customer.deliveryInstructions,
 
             subtotal: fromPaisa(subtotalPaisa),
-            deliveryFee: "0.00",
-            total: fromPaisa(subtotalPaisa),
+            deliveryArea: zone.area,
+            deliveryFee: fromPaisa(zone.feePaisa),
+            total: fromPaisa(totalPaisa),
             currency: "PKR",
 
             paymentMethod: "COD",

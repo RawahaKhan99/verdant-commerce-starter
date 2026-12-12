@@ -8,7 +8,7 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
   const [order] = await prisma.$transaction([prisma.order.findUnique({
     where: { orderNumber },
     select: {
-      status: true,
+      status: true, subtotal: true, deliveryFee: true, total: true,
       paymentMethod: true,
       paymentStatus: true,
       createdAt: true,
@@ -34,7 +34,8 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
   const delivery = visibleStages.has("SHIPPED") && (courierName || trackingNumber)
     ? { courierName, trackingNumber }
     : undefined;
-  return { status, paymentStatus, paymentMethod, timestamps, delivery };
+  return { status, paymentStatus, paymentMethod, timestamps, delivery,
+    subtotal: order.subtotal.toNumber(), deliveryFee: order.deliveryFee.toNumber(), total: order.total.toNumber() };
 }
 
 export function logCustomerOrderError(error: unknown) {

@@ -43,7 +43,7 @@ test("stock history follows committed inventory changes and remains readable aft
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      customer: { name: "Fixture", phone: "03000000000", addressLine1: "Fixture", city: "Test", province: "Test" },
+      customer: { name: "Fixture", phone: "03000000000", addressLine1: "Fixture", city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0 },
       items,
     }),
   });

@@ -12,7 +12,7 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
     VALUES ('p','fixture-product','Fixture','c',25,'/fixture.png','Test','{}',10,now());
   `);
 
-  const customer = { name: "Private Buyer", phone: "03001112222", addressLine1: "Private Address", city: "Test", province: "Test" };
+  const customer = { name: "Private Buyer", phone: "03001112222", addressLine1: "Private Address", city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0 };
   async function place(status) {
     const response = await fetch(origin + "/api/orders", {
       method: "POST", headers: { "Content-Type": "application/json" },

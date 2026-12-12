@@ -1,3 +1,4 @@
+import { formatPrice } from "@/lib/format-price";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -60,6 +61,11 @@ export default async function OrderConfirmationPage({ params, searchParams }: Pa
           </div>
         </div>
       </header>
+      <section className="rounded-xl border p-5">
+        <p>Subtotal · {formatPrice(order.subtotal, 2)}</p>
+        <p>Delivery · {formatPrice(order.deliveryFee, 2)}</p>
+        <strong>Order total · {formatPrice(order.total, 2)}</strong>
+      </section>
       <OrderTracking key={orderNumber} orderNumber={orderNumber} initial={order} />
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm leading-relaxed text-gray-700">

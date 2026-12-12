@@ -1,4 +1,4 @@
-import { ClipboardList, Clock3, FolderPlus, LayoutDashboard, Package, PackagePlus, Shapes, Users, Warehouse } from "lucide-react";
+import { Truck, ClipboardList, Clock3, FolderPlus, LayoutDashboard, Package, PackagePlus, Shapes, Users, Warehouse } from "lucide-react";
 
 export const adminSections = [
   { name: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard, keywords: "home overview reports analytics earnings revenue sales profits expense" },
@@ -7,6 +7,7 @@ export const adminSections = [
   { name: "Orders", href: "/admin/dashboard/orders", icon: ClipboardList, keywords: "view orders fulfillment payments delivery cancellation COD" },
   { name: "Customers", href: "/admin/customers", icon: Users, keywords: "checkout contacts phone email order history" },
   { name: "Inventory", href: "/admin/inventory", icon: Warehouse, keywords: "stock levels quantities restock correct count history movements" },
+  { name: "Delivery rates", href: "/admin/dashboard/delivery-rates", icon: Truck, keywords: "shipping zones fees coverage riders" },
 ];
 
 export const pendingOrdersHref = "/admin/dashboard/orders?status=PENDING";

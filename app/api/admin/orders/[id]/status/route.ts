@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminIdentity } from "@/lib/admin-auth";
+import { isDeliveryInput, readDeliveryDetails } from "@/lib/order-delivery";
 import { getOrderStatusAction, isOrderStatus, isValidOrderId } from "@/lib/order-status";
 import { prisma } from "@/lib/prisma";
 import { isOrderMutationOriginAllowed, orderMutationError as errorResponse, staleOrderResponse } from "../../mutation";
@@ -27,10 +28,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (typeof body !== "object" || body === null ||
       !("expectedStatus" in body) || !isOrderStatus(body.expectedStatus) ||
       !("nextStatus" in body) || !isOrderStatus(body.nextStatus) ||
-      Object.keys(body).length !== 2) {
+      Object.keys(body).some(key => !["expectedStatus", "nextStatus", "delivery"].includes(key))) {
       return errorResponse("Provide valid expectedStatus and nextStatus values.", 400);
     }
     const { expectedStatus, nextStatus } = body;
+    const delivery = "delivery" in body ? body.delivery : {};
+    if ("delivery" in body && (nextStatus !== "SHIPPED" || !isDeliveryInput(delivery))) {
+      return errorResponse("Provide delivery details only when marking the order as shipped.", 400);
+    }
+    const { details, errors } = readDeliveryDetails(delivery);
+    if (Object.keys(errors).length) {
+      return NextResponse.json({ error: "Check the delivery details.", fieldErrors: errors }, { status: 400 });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const current = await tx.order.findUnique({ where: { id }, select: { status: true } });
@@ -41,7 +50,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       // PostgreSQL checks the expected status again if a concurrent writer wins the row lock.
       const [order] = await tx.order.updateManyAndReturn({
         where: { id, status: expectedStatus },
-        data: { status: nextStatus },
+        data: { status: nextStatus, ...(nextStatus === "SHIPPED" ? details : {}) },
         select: { status: true, updatedAt: true },
       });
       if (!order) return { kind: "stale" } as const;

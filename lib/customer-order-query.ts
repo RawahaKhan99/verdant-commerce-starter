@@ -12,6 +12,8 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
       paymentMethod: true,
       paymentStatus: true,
       createdAt: true,
+      courierName: true,
+      trackingNumber: true,
       statusHistory: {
         orderBy: { createdAt: "asc" },
         select: { toStatus: true, createdAt: true },
@@ -28,7 +30,11 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
   for (const event of order.statusHistory) {
     if (visibleStages.has(event.toStatus)) timestamps[event.toStatus] ??= event.createdAt.toISOString();
   }
-  return { status: order.status, paymentStatus: order.paymentStatus, paymentMethod: order.paymentMethod, timestamps };
+  const { status, paymentStatus, paymentMethod, courierName, trackingNumber } = order;
+  const delivery = visibleStages.has("SHIPPED") && (courierName || trackingNumber)
+    ? { courierName, trackingNumber }
+    : undefined;
+  return { status, paymentStatus, paymentMethod, timestamps, delivery };
 }
 
 export function logCustomerOrderError(error: unknown) {

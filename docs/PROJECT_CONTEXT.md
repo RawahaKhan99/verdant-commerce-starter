@@ -479,6 +479,39 @@ After building, run `node --test 'tests/*.test.cjs'` against the disposable
 test databases. The stock movement suite checks attribution, rollbacks,
 concurrent balances, archive and deletion, pagination, and authorization.
 
+### Customer Directory — Phase 8.1
+
+Active administrators can open Customers at `/admin/customers`. This read-only
+directory groups orders by exact stored, nonblank checkout phone. Checkout trims
+phone input but does not normalize national/international formats. Shared phones
+share a history; differently formatted numbers remain separate. Names and emails
+never determine grouping. These are checkout contacts, not verified identities.
+Blank-phone legacy orders remain available through the existing Orders section.
+
+The latest order snapshot supplies the displayed name, phone and optional email,
+with creation time and order ID breaking ties. Search matches those latest fields
+by case-insensitive literal substring, limited to 120 characters. All statuses
+count, including cancelled orders. Directory and history each return 20 rows per
+page, newest first, with bounded page input and out-of-range pages clamped.
+Parameterized Prisma SQL performs directory grouping, counts and pagination in
+PostgreSQL without per-contact queries or application-side full-table loading.
+The aggregate still processes historical orders in PostgreSQL; production-scale
+query timing has not been benchmarked.
+
+`/admin/customers/[id]` uses an existing order ID as a contact anchor, never a raw
+phone or email. Any order with the same phone opens the same history. If the
+anchor is removed, its URL stops resolving. History links to existing order
+details for saved delivery and order-specific contact information. Each page
+rechecks the current active admin record before querying customer data, including
+search and pagination requests. Responses are dynamic, private and no-store.
+There is no schema migration and no change to checkout or order mutations.
+
+After `npm.cmd run build`, run `node --test tests/admin-customers.test.cjs
+tests/order-listing.test.cjs tests/admin-dashboard.test.cjs`. Tests use disposable
+PGlite databases. Browser acceptance should check desktop/mobile navigation,
+table scrolling, keyboard search and pagination, missing email, and opening an
+order from repeat-contact history. No production customer data is needed.
+
 ## 6. Important database relationships
 
 Category -> Product:

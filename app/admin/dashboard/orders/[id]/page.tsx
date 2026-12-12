@@ -14,6 +14,7 @@ import { CopyButton } from "@/components/copy-button";
 import { PrintButton, ReferenceImage } from "./order-controls";
 import OrderStatusControl from "./order-status-control";
 import OrderCancellationControl from "./order-cancellation-control";
+import OrderDeliveryForm from "./order-delivery-form";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,6 +31,7 @@ async function getOrder(id: string) {
       paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true,
       customerName: true, customerPhone: true, customerEmail: true,
       addressLine1: true, addressLine2: true, city: true, province: true, postalCode: true, deliveryInstructions: true,
+      courierName: true, trackingNumber: true,
       statusHistory: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
@@ -94,6 +96,9 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
   if (!order.subtotal.plus(order.deliveryFee).equals(order.total)) discrepancies.push("Subtotal and delivery fee differ from the stored total.");
   const method = paymentMethodLabels[order.paymentMethod];
   const statusAction = getOrderStatusAction(order.status);
+  const dispatch = statusAction?.next === "SHIPPED";
+  const shipment = order.statusHistory.find(event => event.toStatus === "SHIPPED");
+  const delivery = { courierName: order.courierName, trackingNumber: order.trackingNumber };
   const firstRecordedStatus = order.statusHistory[0]?.fromStatus ?? order.status;
   const cancellation = order.statusHistory.find(event => event.toStatus === "CANCELLED" && event.cancellationReason);
   const cancellationSummary = order.status === "CANCELLED"
@@ -128,14 +133,40 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           <Field label="Order total"><strong>{money(order.total)}</strong></Field>
         </dl>
       </section>
-      <OrderStatusControl
+      {!dispatch && <OrderStatusControl
         orderId={order.id}
         orderNumber={order.orderNumber}
         status={order.status}
         statusLabel={orderStatusLabels[order.status]}
         badge={<StatusBadge kind="order" status={order.status} />}
         action={statusAction && { ...statusAction, nextLabel: orderStatusLabels[statusAction.next] }}
-      />
+      />}
+      {(dispatch || order.status === "SHIPPED" || order.status === "DELIVERED") && (
+        <section className={card} aria-labelledby="order-delivery-heading">
+          <h2 id="order-delivery-heading" className={heading}>Shipment details</h2>
+          {dispatch ? (
+            <OrderDeliveryForm key="dispatch" orderId={order.id} />
+          ) : (
+            <>
+              <dl className="grid gap-4 sm:grid-cols-3">
+                <Field label="Dispatched (PKT)">{shipment ? (
+                  <time dateTime={shipment.createdAt.toISOString()}>{orderDateFormat.format(shipment.createdAt)}</time>
+                ) : "Unavailable"}</Field>
+                <Field label="Courier">{order.courierName ?? "Not provided"}</Field>
+                <Field label="Tracking number">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.trackingNumber ?? "Not provided"}
+                    {order.trackingNumber && <CopyButton label="Copy tracking number" value={order.trackingNumber} />}
+                  </div>
+                </Field>
+              </dl>
+              {order.status === "SHIPPED" && (
+                <OrderDeliveryForm key={JSON.stringify([order.updatedAt, delivery])} orderId={order.id} expectedDelivery={delivery} />
+              )}
+            </>
+          )}
+        </section>
+      )}
       <OrderCancellationControl
         orderId={order.id}
         orderNumber={order.orderNumber}

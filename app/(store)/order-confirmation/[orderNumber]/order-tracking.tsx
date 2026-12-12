@@ -2,6 +2,7 @@
 
 import { Check, CircleCheck, ClipboardCheck, Clock, Package, RefreshCw, Truck, XCircle } from "lucide-react";
 import type { OrderStatus } from "@/app/generated/prisma/enums";
+import { CopyButton } from "@/components/copy-button";
 import { orderDateFormat, orderStatusLabels, paymentMethodLabels, StatusBadge } from "@/components/order-presentation";
 import { fulfillmentStages, isFinalOrderStatus, type CustomerOrder, type TrackingSnapshot } from "@/lib/customer-order-tracking";
 import { useOrderStatus } from "./use-order-status";
@@ -85,7 +86,7 @@ function FulfillmentTimeline({ status, timestamps }: TrackingSnapshot) {
 
 export default function OrderTracking({ orderNumber, initial }: { orderNumber: string; initial: CustomerOrder }) {
   const { snapshot, refreshing, feedback, unavailable, refresh } = useOrderStatus(orderNumber, initial);
-  const { status, paymentStatus } = snapshot;
+  const { status, paymentStatus, delivery } = snapshot;
   const final = isFinalOrderStatus(status);
   return (
     <>
@@ -96,6 +97,22 @@ export default function OrderTracking({ orderNumber, initial }: { orderNumber: s
         </div>
         <p className="mt-2 text-sm leading-relaxed text-gray-700">{description[status]}</p>
         <FulfillmentTimeline {...snapshot} />
+        {delivery && (
+          <dl className="mt-5 grid gap-3 rounded-xl bg-[#f0f7f0] p-4 text-sm sm:grid-cols-2 [overflow-wrap:anywhere]">
+            {delivery.courierName && (
+              <div><dt className="text-gray-600">Courier</dt><dd className="mt-1 font-medium">{delivery.courierName}</dd></div>
+            )}
+            {delivery.trackingNumber && (
+              <div>
+                <dt className="text-gray-600">Tracking number</dt>
+                <dd className="mt-1 flex flex-wrap items-center gap-2 font-medium">
+                  {delivery.trackingNumber}
+                  <CopyButton label="Copy tracking number" value={delivery.trackingNumber} />
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
         <div className="mt-5 border-t border-gray-100 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-xs text-gray-700">

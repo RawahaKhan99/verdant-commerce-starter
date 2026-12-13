@@ -10,7 +10,7 @@ export type TrackingSnapshot = {
   delivery?: DeliveryDetails;
 };
 
-export type CustomerOrder = TrackingSnapshot & { paymentMethod: PaymentMethod };
+export type CustomerOrder = TrackingSnapshot & { paymentMethod: PaymentMethod; subtotal: number; deliveryFee: number; total: number };
 
 export function isFinalOrderStatus(status: OrderStatus) {
   return status === "DELIVERED" || status === "CANCELLED";

@@ -1,3 +1,4 @@
+import { DeliveryExpense } from "../../delivery-rates/expense";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -28,7 +29,7 @@ async function getOrder(id: string) {
     select: {
       id: true, orderNumber: true, createdAt: true, updatedAt: true, status: true,
       stockDeductedAt: true,
-      paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true,
+      paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true, deliveryArea: true, actualDeliveryCost: true,
       customerName: true, customerPhone: true, customerEmail: true,
       addressLine1: true, addressLine2: true, city: true, province: true, postalCode: true, deliveryInstructions: true,
       courierName: true, trackingNumber: true,
@@ -58,12 +59,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default async function OrderDetails({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<OrderSearchParams>;
+  params: Promise<{ id: string }>; searchParams: Promise<OrderSearchParams & { costResult?: string }>;
 }) {
   const active = await isActiveAdmin().catch(() => null);
   if (active === false) redirect("/admin/login");
   const { id } = await params;
-  const back = ordersHref(readOrderQuery(await searchParams));
+  const criteria = await searchParams;
+  const back = ordersHref(readOrderQuery(criteria));
   let order: Awaited<ReturnType<typeof getOrder>> | undefined;
   if (active) {
     if (!isValidOrderId(id)) notFound();
@@ -80,6 +82,9 @@ export default async function OrderDetails({ params, searchParams }: {
         <Link href={back} prefetch={false} className="inline-flex items-center gap-2 rounded text-sm font-medium text-forest hover:underline focus-visible:outline-green-800 print:hidden">
           <ArrowLeft size={16} aria-hidden="true" />Back to Orders
         </Link>
+        {criteria.costResult === "saved" && <p role="status">Actual delivery cost saved.</p>}
+        {criteria.costResult === "invalid" && <p role="alert">Enter a cost from 0 to 9,999,999.99 PKR with up to two decimals.</p>}
+        {criteria.costResult === "conflict" && <p role="alert">Cost changed. Review the latest amount before saving again.</p>}
         {order ? <OrderSummary order={order} /> : <p role="alert" className={card}>Unable to load order details. Please reload to try again.</p>}
       </div>
     </main>
@@ -88,7 +93,7 @@ export default async function OrderDetails({ params, searchParams }: {
 
 function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof getOrder>>> }) {
   const money = (amount: typeof order.total) => formatPrice(amount.toNumber(), 2, order.currency);
-  const address = [order.addressLine1, order.addressLine2, [order.city, order.province].filter(Boolean).join(", "), order.postalCode].filter(Boolean).join("\n");
+  const address = [order.addressLine1, order.addressLine2, order.deliveryArea, [order.city, order.province].filter(Boolean).join(", "), order.postalCode].filter(Boolean).join("\n");
   const units = order.items.reduce((sum, item) => sum + item.quantity, 0);
   const discrepancies = [];
   if (order.items.some(item => !item.unitPrice.times(item.quantity).equals(item.lineTotal))) discrepancies.push("A line total differs from its unit price multiplied by quantity.");
@@ -257,6 +262,7 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
             <h2 className={heading}>Delivery information</h2>
             <address className="mb-3 whitespace-pre-wrap not-italic">{address}</address>
             <CopyButton label="Copy address" value={address} />
+            <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>
             {order.deliveryInstructions && <div className="mt-4 border-t pt-3"><h3 className="mb-1 font-medium">Delivery instructions</h3><p className="whitespace-pre-wrap">{order.deliveryInstructions}</p></div>}
           </section>
         </aside>

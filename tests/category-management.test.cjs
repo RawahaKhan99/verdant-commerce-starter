@@ -101,7 +101,7 @@ test("category management through the built Next.js application", { timeout: 120
   const listing = await html(admin);
   const row = listing.match(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?>Lighting<\/th>([\s\S]*?)<\/tr>/);
   assert.ok(row && /<td[^>]*>1<\/td>/.test(row[1]), "Admin count includes the archived product");
-  const order = {customer: {name: "Fixture", phone: "000", city: "Test", province: "Test", addressLine1: "Fixture"},
+  const order = {customer: {name: "Fixture", phone: "000", city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0, addressLine1: "Fixture"},
     items: [{productId: product.id, quantity: 1, price: 1}]};
   await expectJson("/api/orders", "POST", order, 409);
   await expectJson(archive, "PATCH", {isArchived: false}, 200);

@@ -16,7 +16,7 @@ test("guest order tracking, private responses and route metadata", { timeout: 12
   const root = "/order-confirmation";
   const customer = {
     name: "Private Buyer", phone: "03123456789", addressLine1: "Private Address",
-    city: "Test", province: "Test", email: "private-buyer@example.test",
+    city: "Karachi", province: "Sindh", area: "Fixture", quotedFeePaisa: 0, email: "private-buyer@example.test",
   };
   const checkout = (extraHeaders = {}) => fetch(origin + "/api/orders", {
     method: "POST", headers: { "Content-Type": "application/json", ...extraHeaders },

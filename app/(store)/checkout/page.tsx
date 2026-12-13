@@ -1,5 +1,7 @@
 
 "use client";
+import { useDelivery } from "@/components/delivery-selector";
+import { AddressSearch } from "@/components/address-search";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -8,14 +10,19 @@ import { useCart } from "@/lib/cart-context";
 import { formatPrice } from "@/lib/format-price";
 
 export default function CheckoutPage() {
-  const { items, subtotal, clearCart } = useCart();
+  const { items, clearCart } = useCart();
   const router = useRouter();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const deliveryFee = 0;
-  const total = subtotal + deliveryFee;
+  const [prices, setPrices] = useState<Record<string, number>>({});
+  const linePaisa = (item: typeof items[number]) => (prices[item.product.id] ?? Math.round(item.product.price * 100)) * item.quantity;
+  const subtotalPaisa = items.reduce((sum, item) => sum + linePaisa(item), 0);
+  const subtotal = subtotalPaisa / 100;
+  const { selected, selector, reload } = useDelivery();
+  const deliveryFee = (selected?.feePaisa ?? 0) / 100;
+  const total = (subtotalPaisa + (selected?.feePaisa ?? 0)) / 100;
 
   
 async function handleSubmit(
@@ -23,7 +30,7 @@ async function handleSubmit(
 ) {
   event.preventDefault();
 
-  if (isSubmitting || items.length === 0) return;
+  if (!selected || isSubmitting || items.length === 0) return;
 
   setIsSubmitting(true);
   setErrorMessage("");
@@ -46,11 +53,10 @@ async function handleSubmit(
         formData.get("addressLine2") || ""
       ).trim(),
 
-      city: String(formData.get("city") || "").trim(),
-
-      province: String(
-        formData.get("province") || ""
-      ).trim(),
+      city: selected.city,
+      province: selected.province,
+      area: selected.area,
+      quotedFeePaisa: selected.feePaisa,
 
       postalCode: String(
         formData.get("postalCode") || ""
@@ -75,6 +81,7 @@ async function handleSubmit(
       },
       body: JSON.stringify({
         customer,
+        quotedSubtotalPaisa: subtotalPaisa,
         items: orderItems,
       }),
     });
@@ -83,6 +90,8 @@ async function handleSubmit(
     const result = await response.json();
 
     if (!response.ok) {
+      if (result.code === "RATE_CHANGED" || result.code === "COVERAGE_CHANGED") reload();
+      if (result.code === "PRICES_CHANGED" && result.prices) setPrices(result.prices);
       throw new Error(
         result.error || "Unable to place your order."
       );
@@ -212,18 +221,8 @@ async function handleSubmit(
             </h2>
 
             <div style={{ display: "grid", gap: 18 }}>
-              <label>
-                Street address *
-                <input
-                  name="addressLine1"
-                  type="text"
-                  required
-                  maxLength={250}
-                  autoComplete="address-line1"
-                  placeholder="House number, street, area"
-                  className="checkout-input"
-                />
-              </label>
+              {selector}
+              <AddressSearch city={selected?.city ?? ""} area={selected?.area ?? ""}/>
 
               <label>
                 Apartment, suite, etc. (optional)
@@ -235,54 +234,6 @@ async function handleSubmit(
                   className="checkout-input"
                 />
               </label>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 16,
-                }}
-              >
-                <label>
-                  City *
-                  <input
-                    name="city"
-                    type="text"
-                    required
-                    maxLength={100}
-                    autoComplete="address-level2"
-                    placeholder="e.g. Karachi"
-                    className="checkout-input"
-                  />
-                </label>
-
-                <label>
-                  Province *
-                  <select
-                    name="province"
-                    required
-                    defaultValue=""
-                    className="checkout-input"
-                  >
-                    <option value="" disabled>
-                      Select province
-                    </option>
-                    <option value="Sindh">Sindh</option>
-                    <option value="Punjab">Punjab</option>
-                    <option value="Khyber Pakhtunkhwa">
-                      Khyber Pakhtunkhwa
-                    </option>
-                    <option value="Balochistan">Balochistan</option>
-                    <option value="Islamabad">Islamabad</option>
-                    <option value="Gilgit-Baltistan">
-                      Gilgit-Baltistan
-                    </option>
-                    <option value="Azad Jammu and Kashmir">
-                      Azad Jammu and Kashmir
-                    </option>
-                  </select>
-                </label>
-              </div>
 
               <label>
                 Postal code (optional)
@@ -362,7 +313,7 @@ async function handleSubmit(
             <button
             type="submit"
             className="button-primary"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !selected}
             style={{
                 width: "100%",
                 marginTop: 30,
@@ -372,7 +323,7 @@ async function handleSubmit(
             >
             {isSubmitting
                 ? "Placing your order..."
-                : `Place order · ${formatPrice(total)}`}
+                : !selected ? "Select delivery area" : `Place order · ${formatPrice(total, 2)}`}
             </button>
           </form>
         </section>
@@ -422,7 +373,7 @@ async function handleSubmit(
                 </div>
 
                 <strong style={{ fontSize: 13 }}>
-                  {formatPrice(product.price * quantity)}
+                  {formatPrice(linePaisa({ product, quantity }) / 100, 2)}
                 </strong>
               </div>
             ))}
@@ -433,13 +384,13 @@ async function handleSubmit(
           <div style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>Subtotal</span>
-              <strong>{formatPrice(subtotal)}</strong>
+              <strong>{formatPrice(subtotal, 2)}</strong>
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span>Delivery</span>
               <strong>
-                {deliveryFee === 0 ? "Free" : formatPrice(deliveryFee)}
+                {!selected ? "Select area" : deliveryFee === 0 ? "Free" : formatPrice(deliveryFee, 2)}
               </strong>
             </div>
 
@@ -448,7 +399,7 @@ async function handleSubmit(
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <strong>Total</strong>
               <strong style={{ fontSize: 19, color: "#174d38" }}>
-                {formatPrice(total)}
+                {selected ? formatPrice(total, 2) : "—"}
               </strong>
             </div>
           </div>

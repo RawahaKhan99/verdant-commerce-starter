@@ -2,6 +2,7 @@
 
 import { Check, CircleCheck, ClipboardCheck, Clock, Package, RefreshCw, Truck, XCircle } from "lucide-react";
 import type { OrderStatus } from "@/app/generated/prisma/enums";
+import { isDeliveryOutcome } from "@/lib/delivery-outcome";
 import { CopyButton } from "@/components/copy-button";
 import { orderDateFormat, orderStatusLabels, paymentMethodLabels, StatusBadge } from "@/components/order-presentation";
 import { fulfillmentStages, isFinalOrderStatus, type CustomerOrder, type TrackingSnapshot } from "@/lib/customer-order-tracking";
@@ -13,6 +14,10 @@ const description: Record<OrderStatus, string> = {
   PROCESSING: "We’re getting your items ready for shipment.",
   SHIPPED: "Your order has shipped and is on its way.",
   DELIVERED: "Your order has been marked as delivered.",
+  ATTEMPT_FAILED: "The latest delivery attempt was unsuccessful.",
+  REDELIVERY_SCHEDULED: "Another delivery has been scheduled.",
+  RETURN_IN_TRANSIT: "Your parcel is on its way back to the sender.",
+  RETURNED: "The sender has received the returned parcel.",
   CANCELLED: "Your order was cancelled and won’t be delivered.",
 };
 
@@ -27,7 +32,7 @@ function StageTime({ value }: { value?: string }) {
   ) : null;
 }
 
-function FulfillmentTimeline({ status, timestamps }: TrackingSnapshot) {
+function FulfillmentTimeline({ status, timestamps, shipmentUpdates }: TrackingSnapshot) {
   const final = isFinalOrderStatus(status);
   if (status === "CANCELLED") {
     return (
@@ -42,6 +47,16 @@ function FulfillmentTimeline({ status, timestamps }: TrackingSnapshot) {
     );
   }
 
+  if (shipmentUpdates?.length || isDeliveryOutcome(status)) {
+    return <ol aria-label="Shipment updates" className="mt-5 space-y-3 border-l-2 border-green-200 pl-4">
+      <li>Dispatched<StageTime value={timestamps.SHIPPED} /></li>
+      {shipmentUpdates?.map((event, index) => <li key={index}>{orderStatusLabels[event.status]}
+        {event.redeliveryDate && <span> for {event.redeliveryDate} (PKT)</span>}
+        <StageTime value={event.at} />
+      </li>)}
+      {status === "DELIVERED" && <li>Delivered<StageTime value={timestamps.DELIVERED} /></li>}
+    </ol>;
+  }
   const current = fulfillmentStages.indexOf(status);
   const missingTimes = fulfillmentStages.slice(0, current + 1).some(stage => !timestamps[stage]);
   return (
@@ -111,6 +126,10 @@ export default function OrderTracking({ orderNumber, initial }: { orderNumber: s
                 </dd>
               </div>
             )}
+            {delivery.trackingUrl && <div><dt className="text-gray-600">Courier tracking</dt>
+              <dd><a className="font-medium text-green-800 underline" href={delivery.trackingUrl}
+                rel="noreferrer" referrerPolicy="no-referrer">Track with delivery provider</a></dd>
+            </div>}
           </dl>
         )}
         <div className="mt-5 border-t border-gray-100 pt-4">

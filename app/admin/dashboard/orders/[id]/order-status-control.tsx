@@ -18,10 +18,11 @@ type Action = {
   warning?: string;
 };
 
-export default function OrderStatusControl({ orderId, orderNumber, status, statusLabel, badge, action }: {
+export default function OrderStatusControl({ orderId, orderNumber, status, statusLabel, badge, action, revision }: {
   orderId: string;
   orderNumber: string;
   status: OrderStatus;
+  revision: number;
   statusLabel: string;
   badge: ReactNode;
   action?: Action;
@@ -56,7 +57,7 @@ export default function OrderStatusControl({ orderId, orderNumber, status, statu
       const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedStatus: status, nextStatus: action.next }),
+        body: JSON.stringify({ expectedStatus: status, nextStatus: action.next, revision }),
       });
       if (!response.ok) {
         const result: { error?: string; code?: string } | null = await response.json().catch(() => null);

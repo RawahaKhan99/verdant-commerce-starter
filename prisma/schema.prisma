@@ -14,6 +14,10 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELLED
+  ATTEMPT_FAILED
+  REDELIVERY_SCHEDULED
+  RETURN_IN_TRANSIT
+  RETURNED
 }
 
 enum PaymentMethod {
@@ -40,6 +44,7 @@ enum OrderCancellationReason {
 enum StockMovementReason {
   ORDER_DEDUCTION
   CANCELLATION_RESTORATION
+  RETURN_RESTORATION
   ADMIN_RESTOCK
   COUNT_CORRECTION
   OPENING_STOCK
@@ -61,6 +66,7 @@ model StockMovement {
   createdAt      DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
 
   @@index([productId, id(sort: Desc)])
+  @@index([orderId, reason])
 }
 
 model Category {
@@ -113,11 +119,19 @@ model Order {
   deliveryInstructions String?
   courierName          String?
   trackingNumber       String?
+  trackingUrl          String? @db.VarChar(2048)
+  deliveryRevision     Int @default(0)
+  handedOverAt         DateTime?
 
   // Financial information
   subtotal    Decimal @db.Decimal(10, 2)
   deliveryFee Decimal @default(0) @db.Decimal(10, 2)
   deliveryArea String?
+  codCollected Decimal? @db.Decimal(10, 2)
+  courierWithheld Decimal? @db.Decimal(10, 2)
+  payoutReceived Decimal? @db.Decimal(10, 2)
+  settlementRevision Int @default(0)
+  settlementHistory SettlementChange[]
   actualDeliveryCost Decimal? @db.Decimal(10, 2)
   total       Decimal @db.Decimal(10, 2)
   currency    String  @default("PKR")
@@ -172,6 +186,20 @@ model Admin {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   orderStatusChanges OrderStatusHistory[]
+  settlementChanges SettlementChange[]
+}
+
+model SettlementChange {
+  orderId String
+  revision Int
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  adminId String
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  before Json
+  after Json
+
+  @@id([orderId, revision])
 }
 
 model OrderStatusHistory {
@@ -186,7 +214,12 @@ model OrderStatusHistory {
   cancellationReason OrderCancellationReason?
   cancellationNote   String? @db.VarChar(240)
 
-  @@unique([orderId, fromStatus])
+  deliveryRevision Int @default(0)
+  attemptReason String? @db.VarChar(240)
+  redeliveryDate String? @db.VarChar(10)
+  restocked Boolean?
+
+  @@unique([orderId, fromStatus, deliveryRevision])
   @@index([adminId])
 }
 

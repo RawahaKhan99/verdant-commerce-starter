@@ -60,7 +60,12 @@ test("guest order tracking, private responses and route metadata", { timeout: 12
     assert.match(response.headers.get("cache-control"), /private, no-store/);
     assert.match(response.headers.get("x-robots-tag"), /noindex/);
     const body = await response.json();
-    assert.deepEqual(Object.keys(body).sort(), ["paymentStatus", "status", "timestamps"]);
+    const keys = ["paymentStatus", "status", "timestamps"];
+    if (expectedTimestamps.includes("SHIPPED")) {
+      keys.unshift("delivery");
+      assert.deepEqual(body.delivery, { courierName: "Fixture rider", trackingNumber: null });
+    }
+    assert.deepEqual(Object.keys(body).sort(), keys);
     assert.equal(body.status, expected);
     assert.equal(body.paymentStatus, "PENDING");
     assert.deepEqual(Object.keys(body.timestamps), expectedTimestamps);
@@ -110,13 +115,17 @@ test("guest order tracking, private responses and route metadata", { timeout: 12
   await status(first, "PENDING", ["PENDING"]);
   for (const [index, nextStatus] of stages.entries()) {
     if (index === 0) continue;
-    await change(first, "status", { expectedStatus: stages[index - 1], nextStatus });
+    await change(first, "status", { expectedStatus: stages[index - 1], nextStatus,
+      ...(nextStatus === "SHIPPED" ? { delivery: { courierName: "Fixture rider" } } : {}),
+    });
     const timestamps = await status(first, nextStatus, stages.slice(0, index + 1));
     const audit = (await db.query(`
       SELECT "createdAt" AT TIME ZONE 'UTC' AS "createdAt" FROM "OrderStatusHistory"
       WHERE "orderId"=$1 AND "toStatus"=$2
     `, [first.id, nextStatus])).rows[0];
-    assert.equal(timestamps[nextStatus], audit.createdAt.toISOString());
+    const timestamp = nextStatus === "SHIPPED" ? (await db.query(
+      `SELECT "handedOverAt" AT TIME ZONE 'UTC' AS at FROM "Order" WHERE id=$1`, [first.id])).rows[0].at : audit.createdAt;
+    assert.equal(timestamps[nextStatus], timestamp.toISOString());
     const html = await page(first.path, "Track Your Order | Verdant Commerce", { cookie: first.access, privatePage: true });
     const currentStage = html.match(/<li\b[^>]*aria-current="step"[^>]*>[\s\S]*?<\/li>/)?.[0] ?? "";
     assert.match(currentStage, new RegExp(">" + orderTitle(nextStatus) + "<span"));

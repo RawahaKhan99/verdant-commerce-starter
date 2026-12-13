@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { isActiveAdmin } from "@/lib/admin-auth";
 import { Prisma } from "@/app/generated/prisma/client";
 import { formatPrice } from "@/lib/format-price";
+import { settlementScope } from "@/lib/cod-settlement";
 import { parseRate } from "@/lib/delivery-rates";
 import { prisma } from "@/lib/prisma";
 
@@ -14,7 +15,7 @@ export function DeliveryExpense({ id, cost, fee }: { id: string; cost: string | 
     const path = "/admin/dashboard/orders/" + id;
     if (amount === null) redirect(path + "?costResult=invalid");
     const result = await prisma.order.updateMany({
-      where: { id, actualDeliveryCost: cost },
+      where: { id, actualDeliveryCost: cost, NOT: settlementScope },
       data: { actualDeliveryCost: (amount / 100).toFixed(2) },
     });
     revalidatePath(path);

@@ -40,12 +40,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     // A concurrent correction or delivery transition must still match this condition after taking the row lock.
     const result = await prisma.order.updateMany({
-      where: { id, status: "SHIPPED", ...expected.details },
-      data: details,
+      where: { id, status: "SHIPPED", ...expected.details, trackingUrl: expected.details.trackingUrl ?? null, ...(!details.courierName ? { handedOverAt: null } : {}) },
+      data: { ...details, trackingUrl: details.trackingUrl ?? null },
     });
     if (!result.count) {
-      const current = await prisma.order.findUnique({ where: { id }, select: { status: true } });
+      const current = await prisma.order.findUnique({ where: { id }, select: { status: true, handedOverAt: true } });
       if (!current) return orderMutationError("Order not found.", 404);
+      if (current.status === "SHIPPED" && current.handedOverAt && !details.courierName) {
+        return orderMutationError("A recorded dispatch requires a delivery provider.", 400);
+      }
       const error = current.status === "SHIPPED"
         ? "Delivery details changed. Refresh the order before trying again."
         : "Only shipped orders can be edited. Refresh to see the current status.";

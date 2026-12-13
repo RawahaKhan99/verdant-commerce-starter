@@ -13,8 +13,13 @@ import { ordersHref, readOrderQuery, type OrderSearchParams } from "../order-que
 import { orderDateFormat, orderStatusLabels, paymentMethodLabels, StatusBadge } from "@/components/order-presentation";
 import { CopyButton } from "@/components/copy-button";
 import { PrintButton, ReferenceImage } from "./order-controls";
+import { money as pkr, reconcile, settlementSelect, settlementSnapshot, settlementStatuses } from "@/lib/cod-settlement";
+import { settlementFields, settlementLabels } from "@/lib/settlement-fields";
+import { SettlementForm } from "./settlement-form";
 import OrderStatusControl from "./order-status-control";
 import OrderCancellationControl from "./order-cancellation-control";
+import { availableOutcomes, isDeliveryOutcome } from "@/lib/delivery-outcome";
+import OutcomeForm from "./outcome-form";
 import OrderDeliveryForm from "./order-delivery-form";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +34,19 @@ async function getOrder(id: string) {
     select: {
       id: true, orderNumber: true, createdAt: true, updatedAt: true, status: true,
       stockDeductedAt: true,
-      paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true, deliveryArea: true, actualDeliveryCost: true,
+      paymentMethod: true, paymentStatus: true, currency: true, total: true, subtotal: true, deliveryFee: true, deliveryArea: true,
+      ...settlementSelect, settlementRevision: true,
+      settlementHistory: { orderBy: { revision: "desc" }, select: {
+        revision: true, createdAt: true, before: true, after: true, admin: { select: { name: true } },
+      } },
       customerName: true, customerPhone: true, customerEmail: true,
       addressLine1: true, addressLine2: true, city: true, province: true, postalCode: true, deliveryInstructions: true,
-      courierName: true, trackingNumber: true,
+      courierName: true, trackingNumber: true, trackingUrl: true, handedOverAt: true, deliveryRevision: true,
       statusHistory: {
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        orderBy: [{ createdAt: "asc" }, { deliveryRevision: "asc" }, { id: "asc" }],
         select: {
           id: true, createdAt: true, fromStatus: true, toStatus: true,
-          cancellationReason: true, cancellationNote: true, admin: { select: { name: true } },
+          attemptReason: true, redeliveryDate: true, restocked: true, cancellationReason: true, cancellationNote: true, admin: { select: { name: true } },
         },
       },
       items: {
@@ -99,11 +108,13 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
   if (order.items.some(item => !item.unitPrice.times(item.quantity).equals(item.lineTotal))) discrepancies.push("A line total differs from its unit price multiplied by quantity.");
   if (!order.items.reduce((balance, item) => balance.minus(item.lineTotal), order.subtotal).isZero()) discrepancies.push("The line totals differ from the stored subtotal.");
   if (!order.subtotal.plus(order.deliveryFee).equals(order.total)) discrepancies.push("Subtotal and delivery fee differ from the stored total.");
+  const settlement = order.paymentMethod === "COD" && order.currency === "PKR" && settlementStatuses.includes(order.status)
+    ? reconcile(order.status, order.total, order) : null;
   const method = paymentMethodLabels[order.paymentMethod];
   const statusAction = getOrderStatusAction(order.status);
   const dispatch = statusAction?.next === "SHIPPED";
-  const shipment = order.statusHistory.find(event => event.toStatus === "SHIPPED");
-  const delivery = { courierName: order.courierName, trackingNumber: order.trackingNumber };
+  const delivery = { courierName: order.courierName, trackingNumber: order.trackingNumber, trackingUrl: order.trackingUrl };
+  const outcomes = availableOutcomes(order.status);
   const firstRecordedStatus = order.statusHistory[0]?.fromStatus ?? order.status;
   const cancellation = order.statusHistory.find(event => event.toStatus === "CANCELLED" && event.cancellationReason);
   const cancellationSummary = order.status === "CANCELLED"
@@ -138,15 +149,16 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           <Field label="Order total"><strong>{money(order.total)}</strong></Field>
         </dl>
       </section>
-      {!dispatch && <OrderStatusControl
+      {!dispatch && order.status !== "RETURN_IN_TRANSIT" && <OrderStatusControl
         orderId={order.id}
         orderNumber={order.orderNumber}
         status={order.status}
         statusLabel={orderStatusLabels[order.status]}
+        revision={order.deliveryRevision}
         badge={<StatusBadge kind="order" status={order.status} />}
         action={statusAction && { ...statusAction, nextLabel: orderStatusLabels[statusAction.next] }}
       />}
-      {(dispatch || order.status === "SHIPPED" || order.status === "DELIVERED") && (
+      {(dispatch || isDeliveryOutcome(order.status) || order.status === "SHIPPED" || order.status === "DELIVERED") && (
         <section className={card} aria-labelledby="order-delivery-heading">
           <h2 id="order-delivery-heading" className={heading}>Shipment details</h2>
           {dispatch ? (
@@ -154,24 +166,59 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           ) : (
             <>
               <dl className="grid gap-4 sm:grid-cols-3">
-                <Field label="Dispatched (PKT)">{shipment ? (
-                  <time dateTime={shipment.createdAt.toISOString()}>{orderDateFormat.format(shipment.createdAt)}</time>
-                ) : "Unavailable"}</Field>
-                <Field label="Courier">{order.courierName ?? "Not provided"}</Field>
-                <Field label="Tracking number">
+                <Field label="Handover time (PKT)">{order.handedOverAt ? (
+                  <time dateTime={order.handedOverAt.toISOString()}>{orderDateFormat.format(order.handedOverAt)}</time>
+                ) : "Not recorded"}</Field>
+                <Field label="Delivery provider">{order.courierName ?? "Not provided"}</Field>
+                <Field label="Booking or tracking reference">
                   <div className="flex flex-wrap items-center gap-2">
                     {order.trackingNumber ?? "Not provided"}
                     {order.trackingNumber && <CopyButton label="Copy tracking number" value={order.trackingNumber} />}
                   </div>
                 </Field>
+                {order.trackingUrl && <Field label="Customer tracking URL">{order.trackingUrl}</Field>}
               </dl>
               {order.status === "SHIPPED" && (
-                <OrderDeliveryForm key={JSON.stringify([order.updatedAt, delivery])} orderId={order.id} expectedDelivery={delivery} />
+                <OrderDeliveryForm key={JSON.stringify([order.updatedAt, delivery])} orderId={order.id} expectedDelivery={delivery}
+                  providerRequired={Boolean(order.handedOverAt)} />
               )}
             </>
           )}
         </section>
       )}
+      {settlement && <section className={card} aria-labelledby="settlement-heading">
+        <h2 id="settlement-heading" className={heading}>COD settlement</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusBadge kind="order" status={order.status} />
+          <strong className={settlement.summary === "Amounts match" ? "text-green-800" : "text-amber-900"}>{settlement.summary}</strong>
+        </div>
+        <dl className="my-4 grid gap-3 sm:grid-cols-3">
+          <Field label="Expected COD collection">{money(order.total)}</Field>
+          <Field label="Checkout delivery fee">{money(order.deliveryFee)}</Field>
+          <Field label="Expected remittance">{settlement.remittance === null ? "Awaiting collection and withheld fee" :
+            settlement.remittance.lt(0) ? "Needs review" : pkr(settlement.remittance)}</Field>
+        </dl>
+        {settlement.review.map(text => <p key={text} className="font-medium text-red-800">{text}</p>)}
+        {settlement.payout && <p className="font-semibold">{settlement.payout}</p>}
+        {settlement.missing.length > 0 && <p className="text-sm text-gray-600">Unrecorded · {settlement.missing.map(field => settlementLabels[field]).join(", ")}</p>}
+        {order.actualDeliveryCost && <p className="text-sm">Delivery {order.deliveryFee.lt(order.actualDeliveryCost) ? "loss" : "margin"} · {money(order.deliveryFee.minus(order.actualDeliveryCost).abs())}</p>}
+        <SettlementForm key={order.settlementRevision} id={order.id} revision={order.settlementRevision} amounts={settlementSnapshot(order)} />
+        {order.settlementHistory.length > 0 && <details className="mt-4"><summary className="cursor-pointer font-semibold">Settlement history</summary>
+          <ol className="mt-2 space-y-3">{order.settlementHistory.map(change => <li key={change.revision}>
+            <strong>{change.admin.name}</strong> · {orderDateFormat.format(change.createdAt)} PKT
+            {settlementFields.map(field => {
+              const before = change.before as Record<string, string | null>;
+              const after = change.after as Record<string, string | null>;
+              return before[field] !== after[field] && <p key={field}>{settlementLabels[field]} · {before[field] ?? "Unrecorded"} → {after[field] ?? "Unrecorded"} PKR</p>;
+            })}
+          </li>)}</ol>
+        </details>}
+      </section>}
+      {outcomes.length > 0 && <section className={card}>
+        <h2 className={heading}>Delivery outcome</h2>
+        <OutcomeForm key={order.deliveryRevision} id={order.id} status={order.status} revision={order.deliveryRevision}
+          actions={outcomes} deducted={Boolean(order.stockDeductedAt)} />
+      </section>}
       <OrderCancellationControl
         orderId={order.id}
         orderNumber={order.orderNumber}
@@ -241,6 +288,9 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
                     <time dateTime={event.createdAt.toISOString()}>{orderDateFormat.format(event.createdAt)}</time>
                     {event.admin.name && <> · {event.admin.name}</>}
                   </p>
+                  {event.attemptReason && <p>Attempt reason (internal) · {event.attemptReason}</p>}
+                  {event.redeliveryDate && <p>Scheduled for {event.redeliveryDate} (PKT)</p>}
+                  {event.restocked !== null && <p>{event.restocked ? "Complete sellable parcel restocked" : "Received without restocking"}</p>}
                   {event.cancellationReason && (
                     <p className="mt-1 text-xs text-gray-700">Reason: {cancellationReasonLabels[event.cancellationReason]}</p>
                   )}
@@ -262,7 +312,7 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
             <h2 className={heading}>Delivery information</h2>
             <address className="mb-3 whitespace-pre-wrap not-italic">{address}</address>
             <CopyButton label="Copy address" value={address} />
-            <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>
+            {!settlement && <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>}
             {order.deliveryInstructions && <div className="mt-4 border-t pt-3"><h3 className="mb-1 font-medium">Delivery instructions</h3><p className="whitespace-pre-wrap">{order.deliveryInstructions}</p></div>}
           </section>
         </aside>

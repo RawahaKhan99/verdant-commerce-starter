@@ -8,10 +8,11 @@ export type TrackingSnapshot = {
   paymentStatus: PaymentStatus;
   timestamps: Partial<Record<OrderStatus, string>>;
   delivery?: DeliveryDetails;
+  shipmentUpdates?: { status: OrderStatus; at: string; redeliveryDate?: string }[];
 };
 
 export type CustomerOrder = TrackingSnapshot & { paymentMethod: PaymentMethod; subtotal: number; deliveryFee: number; total: number };
 
 export function isFinalOrderStatus(status: OrderStatus) {
-  return status === "DELIVERED" || status === "CANCELLED";
+  return status === "DELIVERED" || status === "CANCELLED" || status === "RETURNED";
 }

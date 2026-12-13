@@ -15,7 +15,7 @@ const actions: Partial<Record<OrderStatus, StatusAction>> = {
   },
   PROCESSING: {
     next: OrderStatus.SHIPPED,
-    label: "Mark as Shipped",
+    label: "Record dispatch",
     description: "Record that the order has left for delivery.",
   },
   SHIPPED: {
@@ -27,6 +27,7 @@ const actions: Partial<Record<OrderStatus, StatusAction>> = {
 };
 
 export function getOrderStatusAction(status: OrderStatus) {
+  if (status === "ATTEMPT_FAILED" || status === "REDELIVERY_SCHEDULED") return actions.SHIPPED;
   return actions[status];
 }
 

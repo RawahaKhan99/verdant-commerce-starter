@@ -15,6 +15,7 @@ const pageSize = 20;
 const button = "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-gray-50 focus-visible:outline-green-800";
 const reasonLabels: Record<StockMovementReason, string> = {
   ORDER_DEDUCTION: "Order deduction",
+  RETURN_RESTORATION: "Sellable return received",
   CANCELLATION_RESTORATION: "Cancellation restoration",
   ADMIN_RESTOCK: "Admin restock",
   COUNT_CORRECTION: "Count correction",

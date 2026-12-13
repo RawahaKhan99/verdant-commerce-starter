@@ -25,6 +25,10 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
     return { id, path: "/order-confirmation/" + orderNumber, cookie };
   }
   const tracked = await place("PROCESSING");
+  await db.query(`UPDATE "Order" SET "createdAt"=$2::timestamptz AT TIME ZONE 'UTC' WHERE id=$1`,
+    [tracked.id, new Date(Date.now() - 2 * 3600000).toISOString()]);
+  const actualHandover = new Date(Math.floor((Date.now() - 3600000) / 60000) * 60000);
+  const pakistanTime = new Date(actualHandover.getTime() + 5 * 3600000).toISOString().slice(0, 16);
   const local = await place("PROCESSING");
   const legacy = await place("SHIPPED");
   const pending = await place("PENDING");
@@ -37,7 +41,7 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
       body: JSON.stringify(data),
     });
   const dispatch = (order, delivery, options) => patch(order, "status", {
-    expectedStatus: "PROCESSING", nextStatus: "SHIPPED", delivery,
+    expectedStatus: "PROCESSING", nextStatus: "SHIPPED", delivery, handoverTime: order === tracked ? pakistanTime : undefined,
   }, options);
   const correct = (order, expectedDelivery, delivery, options) => patch(order, "delivery", { expectedDelivery, delivery }, options);
   async function snapshot(order) {
@@ -56,11 +60,13 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
     SELECT "fromStatus", "toStatus", "adminId", "createdAt" AT TIME ZONE 'UTC' AS "createdAt"
     FROM "OrderStatusHistory" WHERE "orderId"=$1 ORDER BY "fromStatus"
   `, [order.id])).rows;
-  const orderState = async order => (await db.query('SELECT * FROM "Order" WHERE id=$1', [order.id])).rows[0];
+  const orderState = async order => (await db.query(`
+    SELECT *, "handedOverAt" AT TIME ZONE 'UTC' AS "handedOverAt" FROM "Order" WHERE id=$1
+  `, [order.id])).rows[0];
 
   const processingPage = await html(adminPath(tracked), admin);
-  assert.match(processingPage, /Courier name/);
-  assert.match(processingPage, /Mark as shipped/);
+  assert.match(processingPage, /Delivery provider/);
+  assert.match(processingPage, /Record dispatch/);
   const processing = await snapshot(tracked);
   assert.equal(processing.status, "PROCESSING");
   assert.equal((await dispatch(tracked, original, { cookie: "" })).status, 401);
@@ -71,6 +77,13 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
   assert.equal((await correct(legacy, empty, original)).status, 403);
   await db.exec('UPDATE "Admin" SET "isActive"=true');
 
+  const initial = await orderState(tracked);
+  const ship = { expectedStatus: "PROCESSING", nextStatus: "SHIPPED" };
+  assert.equal((await patch(tracked, "status", ship)).status, 400);
+  assert.equal((await dispatch(tracked, { courierName: " " })).status, 400);
+  for (const handoverTime of [null, 0, "", "2024-02-30T22:00", "invalid", "2000-01-01T00:00", "2999-01-01T00:00"]) {
+    assert.equal((await patch(tracked, "status", { ...ship, delivery: original, handoverTime })).status, 400);
+  }
   assert.equal((await patch(pending, "status", { expectedStatus: "PENDING", nextStatus: "SHIPPED", delivery: original })).status, 409);
   assert.equal((await patch(pending, "status", { expectedStatus: "PENDING", nextStatus: "CONFIRMED", delivery: original })).status, 400);
   assert.equal((await correct(tracked, empty, original)).status, 409);
@@ -84,8 +97,11 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
   }
 
   const before = await orderState(tracked);
+  assert.deepEqual(before, initial);
+  assert.deepEqual(await audit(tracked), []);
   await db.exec(`ALTER TABLE "OrderStatusHistory" ADD CONSTRAINT reject_dispatch CHECK ("toStatus" <> 'SHIPPED')`);
-  assert.equal((await dispatch(tracked, original)).status, 500);
+  const failed = await dispatch(tracked, original);
+  assert.equal(failed.status, 500, await failed.text());
   assert.deepEqual(await orderState(tracked), before);
   assert.deepEqual(await audit(tracked), []);
   await db.exec('ALTER TABLE "OrderStatusHistory" DROP CONSTRAINT reject_dispatch');
@@ -104,16 +120,18 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
   const shipped = await snapshot(tracked);
   assert.deepEqual(shipped, {
     status: "SHIPPED", paymentStatus: "PENDING", delivery: winner,
-    timestamps: { ...processing.timestamps, SHIPPED: shipment.createdAt.toISOString() },
+    timestamps: { ...processing.timestamps, SHIPPED: actualHandover.toISOString() },
   });
   const adminPage = await html(adminPath(tracked), admin);
   assert.ok(adminPage.includes(winner.trackingNumber));
-  assert.match(adminPage, /Dispatched \(PKT\)/);
+  assert.ok(adminPage.includes(winner.courierName));
+  assert.ok(adminPage.includes(`dateTime="${actualHandover.toISOString()}"`));
   assert.match(adminPage, /Processing → Shipped/);
   assert.match(adminPage, /Test Admin/);
 
   const corrected = { courierName: "Corrected Courier", trackingNumber: "000Z-99" };
   assert.equal((await dispatch(tracked, corrected)).status, 409);
+  assert.equal((await correct(tracked, winner, empty)).status, 400);
   assert.equal((await correct(tracked, winner, { courierName: " Corrected Courier ", trackingNumber: " 000Z-99 " })).status, 200);
   assert.equal((await correct(tracked, winner, original)).status, 409);
   assert.deepEqual(await audit(tracked), [shipment]);
@@ -130,13 +148,20 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
   }
   assert.doesNotMatch(await html(tracked.path, ""), /000Z-99|Corrected Courier/);
 
-  assert.equal((await dispatch(local, { courierName: " ", trackingNumber: "" })).status, 200);
+  const start = Date.now();
+  assert.equal((await dispatch(local, { courierName: "Karachi rider" })).status, 200);
+  const rider = await orderState(local);
+  assert.ok(rider.handedOverAt.getTime() >= start && rider.handedOverAt.getTime() <= Date.now(),
+    `Expected current handover between ${new Date(start).toISOString()} and ${new Date().toISOString()}, got ${rider.handedOverAt.toISOString()}`);
+  const localPage = await html(adminPath(local), admin);
+  assert.ok(localPage.includes("Karachi rider"));
+  assert.ok(localPage.includes(rider.handedOverAt.toISOString()));
   assert.equal((await audit(local)).length, 1);
-  assert.equal((await snapshot(local)).delivery, undefined);
+  assert.deepEqual((await snapshot(local)).delivery, { courierName: "Karachi rider", trackingNumber: null });
   assert.equal((await snapshot(legacy)).timestamps.SHIPPED, undefined);
   assert.equal((await snapshot(legacy)).delivery, undefined);
   assert.match(await html(legacy.path, legacy.cookie), /Some stage times are unavailable/);
-  assert.match(await html(adminPath(legacy), admin), /Dispatched \(PKT\).*?>Unavailable/);
+  assert.match(await html(adminPath(legacy), admin), /Handover time \(PKT\).*?>Not recorded/);
   assert.equal((await correct(legacy, empty, { courierName: "Local delivery" })).status, 200);
   assert.deepEqual(await audit(legacy), []);
   assert.deepEqual((await snapshot(legacy)).delivery, { courierName: "Local delivery", trackingNumber: null });
@@ -145,10 +170,11 @@ test("dispatch and delivery corrections preserve shipment history and guest trac
   assert.equal((await correct(tracked, corrected, empty)).status, 409);
   assert.deepEqual((await snapshot(tracked)).delivery, corrected);
   const after = await orderState(tracked);
-  const { status, updatedAt, courierName, trackingNumber, ...rest } = after;
+  const { status, updatedAt, courierName, trackingNumber, handedOverAt, ...rest } = after;
+  assert.deepEqual(handedOverAt, actualHandover);
   assert.equal(status, "DELIVERED");
   assert.ok(updatedAt >= before.updatedAt);
-  assert.deepEqual({ ...rest, status: before.status, updatedAt: before.updatedAt, ...empty }, before);
+  assert.deepEqual({ ...rest, status: before.status, updatedAt: before.updatedAt, handedOverAt: null, ...empty }, before);
   assert.deepEqual({ courierName, trackingNumber }, corrected);
   assert.equal((await db.query('SELECT "stockQuantity" FROM "Product" WHERE id=\'p\'')).rows[0].stockQuantity, 6);
 });

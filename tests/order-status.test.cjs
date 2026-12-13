@@ -85,7 +85,7 @@ test("order fulfillment advances atomically with administrator audit history", {
     { expectedStatus: "PENDING", nextStatus: "CONFIRMED", adminId: "second" }]) {
     assert.equal((await patch(body)).status, 400);
   }
-  assert.equal((await advance("PENDING", "SHIPPED")).status, 409);
+  assert.equal((await patch({ expectedStatus: "PENDING", nextStatus: "SHIPPED", delivery: { courierName: "Rider" } })).status, 409);
   assert.equal((await advance("PENDING", "CANCELLED")).status, 409);
   assert.equal((await advance("CANCELLED", "CONFIRMED", { orderId: "old-cancelled" })).status, 409);
   const cancelledHtml = await html(ordersPath + "/old-cancelled");
@@ -128,7 +128,9 @@ test("order fulfillment advances atomically with administrator audit history", {
   await db.exec('ALTER TABLE "OrderStatusHistory" DROP CONSTRAINT fixture_reject_processing');
 
   for (const [fromStatus, toStatus] of [["CONFIRMED", "PROCESSING"], ["PROCESSING", "SHIPPED"], ["SHIPPED", "DELIVERED"]]) {
-    const response = await advance(fromStatus, toStatus);
+    const response = toStatus === "SHIPPED"
+      ? await patch({ expectedStatus: fromStatus, nextStatus: toStatus, delivery: { courierName: "Rider" } })
+      : await advance(fromStatus, toStatus);
     assert.equal(response.status, 200, `${fromStatus} → ${toStatus}`);
     assert.equal(response.body.order.status, toStatus);
     const record = (await audit()).find(event => event.fromStatus === fromStatus);
@@ -141,7 +143,8 @@ test("order fulfillment advances atomically with administrator audit history", {
   assert.equal(status, "DELIVERED");
   assert.equal(oldStatus, "PENDING");
   assert.ok(updatedAt >= oldUpdatedAt);
-  assert.deepEqual(rest, original);
+  assert.ok(rest.handedOverAt);
+  assert.deepEqual(rest, { ...original, handedOverAt: rest.handedOverAt, courierName: "Rider" });
   assert.deepEqual(await item(), originalItem);
   assert.equal(await stock(), 8);
 

@@ -1,6 +1,8 @@
 import { Prisma } from "@/app/generated/prisma/client";
 import type { OrderStatus } from "@/app/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
+import { isDeliveryOutcome } from "./delivery-outcome";
+import { customerTrackingUrl } from "./order-delivery";
 import { fulfillmentStages, type CustomerOrder, type TrackingSnapshot } from "./customer-order-tracking";
 
 export async function readCustomerOrder(orderNumber: string): Promise<CustomerOrder | null> {
@@ -13,10 +15,10 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
       paymentStatus: true,
       createdAt: true,
       courierName: true,
-      trackingNumber: true,
+      trackingNumber: true, trackingUrl: true, handedOverAt: true,
       statusHistory: {
-        orderBy: { createdAt: "asc" },
-        select: { toStatus: true, createdAt: true },
+        orderBy: [{ createdAt: "asc" }, { deliveryRevision: "asc" }, { id: "asc" }],
+        select: { toStatus: true, createdAt: true, redeliveryDate: true },
       },
     },
   })], { isolationLevel: "RepeatableRead" });
@@ -24,17 +26,24 @@ export async function readCustomerOrder(orderNumber: string): Promise<CustomerOr
 
   const visibleStages = new Set<OrderStatus>(order.status === "CANCELLED"
     ? ["CANCELLED"]
-    : fulfillmentStages.slice(0, fulfillmentStages.indexOf(order.status) + 1));
+    : fulfillmentStages.slice(0, fulfillmentStages.indexOf(isDeliveryOutcome(order.status) ? "SHIPPED" : order.status) + 1));
   const timestamps: TrackingSnapshot["timestamps"] = {};
   if (visibleStages.has("PENDING")) timestamps.PENDING = order.createdAt.toISOString();
   for (const event of order.statusHistory) {
     if (visibleStages.has(event.toStatus)) timestamps[event.toStatus] ??= event.createdAt.toISOString();
   }
   const { status, paymentStatus, paymentMethod, courierName, trackingNumber } = order;
-  const delivery = visibleStages.has("SHIPPED") && (courierName || trackingNumber)
-    ? { courierName, trackingNumber }
+  if (visibleStages.has("SHIPPED") && order.handedOverAt) timestamps.SHIPPED = order.handedOverAt.toISOString();
+  const trackingUrl = customerTrackingUrl(order.trackingUrl);
+  const delivery = visibleStages.has("SHIPPED") && (courierName || trackingNumber || trackingUrl)
+    ? { courierName, trackingNumber, ...(trackingUrl ? { trackingUrl } : {}) }
     : undefined;
+  const shipmentUpdates = order.statusHistory.filter(event => isDeliveryOutcome(event.toStatus)).map(event => ({
+    status: event.toStatus, at: event.createdAt.toISOString(),
+    ...(event.redeliveryDate ? { redeliveryDate: event.redeliveryDate } : {}),
+  }));
   return { status, paymentStatus, paymentMethod, timestamps, delivery,
+    shipmentUpdates: shipmentUpdates.length ? shipmentUpdates : undefined,
     subtotal: order.subtotal.toNumber(), deliveryFee: order.deliveryFee.toNumber(), total: order.total.toNumber() };
 }
 

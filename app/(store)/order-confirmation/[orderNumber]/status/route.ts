@@ -47,7 +47,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const order = await readCustomerOrder(orderNumber);
     if (!order) return json({ error: "Order tracking is unavailable." }, 404);
-    return json({ status: order.status, paymentStatus: order.paymentStatus, timestamps: order.timestamps, delivery: order.delivery });
+    return json({ status: order.status, paymentStatus: order.paymentStatus, timestamps: order.timestamps, delivery: order.delivery, shipmentUpdates: order.shipmentUpdates });
   } catch (error) {
     logCustomerOrderError(error);
     return json({ error: "Unable to refresh order status. Please try again shortly." }, 503);

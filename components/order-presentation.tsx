@@ -7,6 +7,10 @@ export const orderStatusLabels: Record<OrderStatus, string> = {
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",
   CANCELLED: "Cancelled",
+  ATTEMPT_FAILED: "Delivery attempt failed",
+  REDELIVERY_SCHEDULED: "Redelivery scheduled",
+  RETURN_IN_TRANSIT: "Return in transit",
+  RETURNED: "Returned to sender",
 };
 
 export const paymentStatusLabels: Record<PaymentStatus, string> = {
@@ -27,6 +31,10 @@ const orderStatusStyles: Record<OrderStatus, string> = {
   PROCESSING: "bg-blue-50 text-blue-800",
   SHIPPED: "bg-indigo-50 text-indigo-800",
   DELIVERED: "bg-emerald-100 text-emerald-900",
+  ATTEMPT_FAILED: "bg-amber-100 text-amber-900",
+  REDELIVERY_SCHEDULED: "bg-blue-100 text-blue-900",
+  RETURN_IN_TRANSIT: "bg-orange-100 text-orange-900",
+  RETURNED: "bg-gray-100 text-gray-700",
   CANCELLED: "bg-gray-100 text-gray-700",
 };
 

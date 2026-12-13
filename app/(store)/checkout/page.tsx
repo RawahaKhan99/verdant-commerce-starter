@@ -10,15 +10,19 @@ import { useCart } from "@/lib/cart-context";
 import { formatPrice } from "@/lib/format-price";
 
 export default function CheckoutPage() {
-  const { items, subtotal, clearCart } = useCart();
+  const { items, clearCart } = useCart();
   const router = useRouter();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const { selected, selector } = useDelivery();
+  const [prices, setPrices] = useState<Record<string, number>>({});
+  const linePaisa = (item: typeof items[number]) => (prices[item.product.id] ?? Math.round(item.product.price * 100)) * item.quantity;
+  const subtotalPaisa = items.reduce((sum, item) => sum + linePaisa(item), 0);
+  const subtotal = subtotalPaisa / 100;
+  const { selected, selector, reload } = useDelivery();
   const deliveryFee = (selected?.feePaisa ?? 0) / 100;
-  const total = subtotal + deliveryFee;
+  const total = (subtotalPaisa + (selected?.feePaisa ?? 0)) / 100;
 
   
 async function handleSubmit(
@@ -77,6 +81,7 @@ async function handleSubmit(
       },
       body: JSON.stringify({
         customer,
+        quotedSubtotalPaisa: subtotalPaisa,
         items: orderItems,
       }),
     });
@@ -85,6 +90,8 @@ async function handleSubmit(
     const result = await response.json();
 
     if (!response.ok) {
+      if (result.code === "RATE_CHANGED" || result.code === "COVERAGE_CHANGED") reload();
+      if (result.code === "PRICES_CHANGED" && result.prices) setPrices(result.prices);
       throw new Error(
         result.error || "Unable to place your order."
       );
@@ -215,7 +222,7 @@ async function handleSubmit(
 
             <div style={{ display: "grid", gap: 18 }}>
               {selector}
-              <AddressSearch city={selected?.city ?? ""}/>
+              <AddressSearch city={selected?.city ?? ""} area={selected?.area ?? ""}/>
 
               <label>
                 Apartment, suite, etc. (optional)
@@ -366,7 +373,7 @@ async function handleSubmit(
                 </div>
 
                 <strong style={{ fontSize: 13 }}>
-                  {formatPrice(product.price * quantity)}
+                  {formatPrice(linePaisa({ product, quantity }) / 100, 2)}
                 </strong>
               </div>
             ))}

@@ -26,7 +26,9 @@ type CustomerInfo = {
 class OrderError extends Error {
   constructor(
     message: string,
-    public statusCode: number
+    public statusCode: number,
+    public code?: string,
+    public prices?: Record<string, number>
   ) {
     super(message);
     this.name = "OrderError";
@@ -290,12 +292,14 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        // Serialize rate edits against the final quote and stock deduction.
-        await tx.$queryRaw`SELECT id FROM "DeliverySettings" WHERE id = 1 FOR SHARE`;
         const zone = await calculateDelivery(tx, customer.city, customer.province, readString(input.area));
-        if (!zone) throw new OrderError("Delivery is unavailable for this area. Reload to check coverage.", 400);
+        if (!zone) throw new OrderError("Delivery is unavailable for this area. Select an enabled delivery area.", 400, "COVERAGE_CHANGED");
         if (input.quotedFeePaisa !== zone.feePaisa) {
-          throw new OrderError("Delivery fee changed. Reload checkout and review the new total.", 409);
+          throw new OrderError("Delivery fee changed. Review the updated total before placing your order.", 409, "RATE_CHANGED");
+        }
+        if ("quotedSubtotalPaisa" in body && body.quotedSubtotalPaisa !== subtotalPaisa) {
+          throw new OrderError("Product prices changed. Review the updated subtotal.", 409, "PRICES_CHANGED",
+            Object.fromEntries(orderItems.map(item => [item.productId, toPaisa(item.unitPrice)])));
         }
         const totalPaisa = subtotalPaisa + zone.feePaisa;
         if (totalPaisa > 9_999_999_999) throw new OrderError("Order total exceeds the supported limit.", 400);
@@ -407,7 +411,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof OrderError) {
       return NextResponse.json(
-        { error: error.message },
+        { error: error.message, code: error.code, prices: error.prices },
         { status: error.statusCode }
       );
     }

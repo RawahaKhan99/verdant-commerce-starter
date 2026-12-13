@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { isActiveAdmin } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
-import { normalize, parseRate } from "@/lib/delivery-rates";
+import { normalize, parseRate, validLocation } from "@/lib/delivery-rates";
 import { Prisma } from "@/app/generated/prisma/client";
 
 const path = "/admin/dashboard/delivery-rates";
@@ -12,7 +12,11 @@ export const dynamic = "force-dynamic";
 async function save(data: FormData) {
   "use server";
   if (!(await isActiveAdmin())) redirect("/admin/login");
-  const field = (key: string) => String(data.get(key) ?? "").trim();
+  const field = (key: string) => {
+    const value = data.get(key);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  if (!/^\d{1,10}$/.test(field("revision")) || Number(field("revision")) > 2147483647) redirect(path + "?result=conflict");
   const revision = Number(field("revision"));
   const id = field("id");
   const nationwide = data.has("nationwide");
@@ -21,7 +25,7 @@ async function save(data: FormData) {
   const province = normalize(field("province"));
   const area = normalize(field("area"));
   const feePaisa = parseRate(field("fee"));
-  if (!settingsOnly && (feePaisa === null || [city, province, area].some(value => !value || value.length > 100)
+  if (!settingsOnly && (feePaisa === null || [city, province, area].some(value => !validLocation(value))
     || (city === "karachi" && province !== "sindh"))) redirect(path + "?result=invalid");
 
   try {
@@ -42,6 +46,7 @@ async function save(data: FormData) {
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
       redirect(path + "?result=duplicate");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") redirect(path + "?result=conflict");
     throw error;
   }
   revalidatePath(path);
@@ -49,7 +54,7 @@ async function save(data: FormData) {
 }
 
 const messages = new Map([
-  ["invalid", "Enter a valid area, city, province and non-negative PKR fee. Karachi must be in Sindh."],
+  ["invalid", "Enter a valid area, city, province and PKR fee from 0 to 9,999,999.99 (up to two decimal places). Karachi must be in Sindh."],
   ["duplicate", "This area already exists. Edit its rate below."],
   ["conflict", "Rates changed during editing. Review the latest values and try again."],
   ["saved", "Changes saved."],
@@ -75,11 +80,12 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
       Verify it in the cart. Changes apply immediately to new orders. Existing orders keep their original fee.</p>
       <p>Record the actual rider or courier cost on the order. Any excess over the customer fee is your expense.</p>
     </aside>
-    <form action={save} className="flex flex-wrap items-center gap-4">
+    <form key={settings.revision} action={save} className="rounded-xl border bg-white p-4 flex flex-wrap items-center gap-4">
       <input type="hidden" name="revision" value={settings.revision}/>
       <label><input type="checkbox" name="nationwide" defaultChecked={settings.nationwide}/> Enable nationwide delivery</label>
       <button name="action" value="coverage" className={button}>Save coverage</button>
     </form>
+    {!zones.length && <p role="status">No delivery zones yet. Add and enable a zone to accept orders in its area.</p>}
     {[null, ...zones].map(zone => <form key={(zone?.id ?? "new") + settings.revision} action={save}
       className="grid items-end gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
       <h2 className="col-span-full font-semibold capitalize">{zone ? zone.area + " · " + zone.city : "Add a zone"}</h2>

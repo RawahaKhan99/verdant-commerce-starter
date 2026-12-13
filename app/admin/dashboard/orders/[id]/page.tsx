@@ -59,12 +59,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export default async function OrderDetails({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<OrderSearchParams & { costConflict?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<OrderSearchParams & { costResult?: string }>;
 }) {
   const active = await isActiveAdmin().catch(() => null);
   if (active === false) redirect("/admin/login");
   const { id } = await params;
-  const back = ordersHref(readOrderQuery(await searchParams));
+  const criteria = await searchParams;
+  const back = ordersHref(readOrderQuery(criteria));
   let order: Awaited<ReturnType<typeof getOrder>> | undefined;
   if (active) {
     if (!isValidOrderId(id)) notFound();
@@ -81,7 +82,9 @@ export default async function OrderDetails({ params, searchParams }: {
         <Link href={back} prefetch={false} className="inline-flex items-center gap-2 rounded text-sm font-medium text-forest hover:underline focus-visible:outline-green-800 print:hidden">
           <ArrowLeft size={16} aria-hidden="true" />Back to Orders
         </Link>
-        {(await searchParams).costConflict && <p role="alert">Cost changed. Review the latest amount before saving again.</p>}
+        {criteria.costResult === "saved" && <p role="status">Actual delivery cost saved.</p>}
+        {criteria.costResult === "invalid" && <p role="alert">Enter a cost from 0 to 9,999,999.99 PKR with up to two decimals.</p>}
+        {criteria.costResult === "conflict" && <p role="alert">Cost changed. Review the latest amount before saving again.</p>}
         {order ? <OrderSummary order={order} /> : <p role="alert" className={card}>Unable to load order details. Please reload to try again.</p>}
       </div>
     </main>
@@ -259,7 +262,7 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
             <h2 className={heading}>Delivery information</h2>
             <address className="mb-3 whitespace-pre-wrap not-italic">{address}</address>
             <CopyButton label="Copy address" value={address} />
-            <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toNumber()} cost={order.actualDeliveryCost?.toString() ?? null}/>
+            <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>
             {order.deliveryInstructions && <div className="mt-4 border-t pt-3"><h3 className="mb-1 font-medium">Delivery instructions</h3><p className="whitespace-pre-wrap">{order.deliveryInstructions}</p></div>}
           </section>
         </aside>

@@ -43,7 +43,7 @@ export function SiteHeader() {
 
   return (
     <>
-      <div className="announcement">A little more thoughtful. A little more everyday. <span aria-hidden="true">✳</span> Free delivery on orders over Rs. 5,000</div>
+      <div className="announcement">A little more thoughtful. A little more everyday. <span aria-hidden="true">✳</span> Estimate delivery for your area in the cart</div>
       <header className="site-header">
         <div className="container header-inner">
           <Link className="brand" href="/" aria-label="Verdant home">
@@ -87,7 +87,7 @@ export function SiteHeader() {
           </div>
           {query.trim() && <div>
             <p className="search-results-label">{searchResults.length ? "Quick results" : "No matching products"}</p>
-            {searchResults.map((product) => <Link key={product.id} href={`/products/${product.slug}`} onClick={() => setSearchOpen(false)} style={{ display: "block", padding: "8px 3px", fontSize: 12, color: "#234531" }}>{product.name} <span style={{ color: "#879188" }}>· {formatPrice(product.price)}</span></Link>)}
+            {searchResults.map((product) => <Link key={product.id} href={`/products/${product.slug}`} onClick={() => setSearchOpen(false)} style={{ display: "block", padding: "8px 3px", fontSize: 12, color: "#234531" }}>{product.name} <span style={{ color: "#879188" }}>· {formatPrice(product.price, 2)}</span></Link>)}
             <Link href={`/#shop`} className="text-link" onClick={() => setSearchOpen(false)} style={{ marginTop: 10 }}>Browse all products →</Link>
           </div>}
         </div>}
@@ -105,7 +105,7 @@ export function SiteHeader() {
                 <img src={product.image} alt="" />
                 <div>
                   <h3>{product.name}</h3>
-                  <p>{formatPrice(product.price)}</p>
+                  <p>{formatPrice(product.price, 2)}</p>
                   <div className="quantity-controls" aria-label={`Quantity for ${product.name}`}>
                     <button aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, quantity - 1)}><Minus size={12} /></button>
                     <span>{quantity}</span>
@@ -113,14 +113,14 @@ export function SiteHeader() {
                   </div>
                 </div>
                 <div>
-                  <div className="cart-line-price">{formatPrice(product.price * quantity)}</div>
+                  <div className="cart-line-price">{formatPrice(product.price * quantity, 2)}</div>
                   <button aria-label={`Remove ${product.name}`} onClick={() => removeItem(product.id)} style={{ marginTop: 12, border: 0, background: "transparent", color: "#9aa49b" }}><Trash2 size={14} /></button>
                 </div>
               </article>)
             }
           </div>
           {items.length > 0 && <div className="drawer-footer">
-            <div className="subtotal-row"><span>Subtotal</span><span>{formatPrice(subtotal)}</span></div>
+            <div className="subtotal-row"><span>Subtotal</span><span>{formatPrice(subtotal, 2)}</span></div>
             <CartDelivery subtotal={subtotal}/>
             <Link
               href="/checkout"

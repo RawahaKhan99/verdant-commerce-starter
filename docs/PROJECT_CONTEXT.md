@@ -512,6 +512,29 @@ PGlite databases. Browser acceptance should check desktop/mobile navigation,
 table scrolling, keyboard search and pagination, missing email, and opening an
 order from repeat-contact history. No production customer data is needed.
 
+### Delivery rates — Phase 8.3
+
+At `/admin/dashboard/delivery-rates`, an active admin sets a PKR fee for
+each province, city and area, then enables the zone. The migration starts
+with no zones and nationwide coverage off. Configure at least one enabled
+Karachi, Sindh zone before opening checkout. Switching on nationwide
+coverage admits other explicitly enabled zones. Zero is a valid fee.
+Saving a rate takes effect on the next quote. Concurrent admin edits use
+the settings revision and require the losing editor to review current values.
+
+Checkout checks the selected destination and quoted fee in integer paisa
+under the same transaction as stock deduction. A changed quote requires
+another submission. Order Details records the actual rider expense separately
+and shows the difference from the saved customer fee. Guest confirmation
+uses the amounts captured at checkout.
+
+Geoapify suggestions are optional. Set `NEXT_PUBLIC_GEOAPIFY_KEY` before
+building to enable them. This key is visible to browsers. Configure its
+allowed website origins and HTTP referrers in Geoapify. Typing an address
+requests suggestions for Pakistan using the selected area and city. When
+the text or suggestion does not clearly match, the customer can confirm
+the area manually. Manual entry also works without a key or during an outage.
+
 ## 6. Important database relationships
 
 Category -> Product:

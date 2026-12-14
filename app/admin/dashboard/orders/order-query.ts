@@ -1,5 +1,6 @@
 import type { Prisma } from "@/app/generated/prisma/client";
 import { OrderStatus, PaymentMethod, PaymentStatus } from "@/app/generated/prisma/enums";
+import { settlementSelect } from "@/lib/cod-settlement";
 import { prisma } from "@/lib/prisma";
 
 export const ORDERS_PATH = "/admin/dashboard/orders";
@@ -96,6 +97,8 @@ export async function getOrderListing({ query, status, paymentStatus, paymentMet
         customerName: true,
         createdAt: true,
         total: true,
+        currency: true,
+        ...settlementSelect,
         status: true,
         paymentMethod: true,
         paymentStatus: true,

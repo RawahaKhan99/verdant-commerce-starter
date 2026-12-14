@@ -13,7 +13,7 @@ import { ordersHref, readOrderQuery, type OrderSearchParams } from "../order-que
 import { orderDateFormat, orderStatusLabels, paymentMethodLabels, StatusBadge } from "@/components/order-presentation";
 import { CopyButton } from "@/components/copy-button";
 import { PrintButton, ReferenceImage } from "./order-controls";
-import { money as pkr, reconcile, settlementSelect, settlementSnapshot, settlementStatuses } from "@/lib/cod-settlement";
+import { reconcile, settlementSelect, settlementSnapshot } from "@/lib/cod-settlement";
 import { settlementFields, settlementLabels } from "@/lib/settlement-fields";
 import { SettlementForm } from "./settlement-form";
 import OrderStatusControl from "./order-status-control";
@@ -108,8 +108,8 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
   if (order.items.some(item => !item.unitPrice.times(item.quantity).equals(item.lineTotal))) discrepancies.push("A line total differs from its unit price multiplied by quantity.");
   if (!order.items.reduce((balance, item) => balance.minus(item.lineTotal), order.subtotal).isZero()) discrepancies.push("The line totals differ from the stored subtotal.");
   if (!order.subtotal.plus(order.deliveryFee).equals(order.total)) discrepancies.push("Subtotal and delivery fee differ from the stored total.");
-  const settlement = order.paymentMethod === "COD" && order.currency === "PKR" && settlementStatuses.includes(order.status)
-    ? reconcile(order.status, order.total, order) : null;
+  const cod = reconcile(order);
+  const recordedAmount = (amount: typeof order.total | null) => amount === null ? "Unrecorded" : money(amount);
   const method = paymentMethodLabels[order.paymentMethod];
   const statusAction = getOrderStatusAction(order.status);
   const dispatch = statusAction?.next === "SHIPPED";
@@ -140,11 +140,14 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           </div>
           <PrintButton />
         </div>
-        <dl className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6 print:grid-cols-3">
+        <dl className={`grid gap-4 sm:grid-cols-3 ${cod ? "lg:grid-cols-4 xl:grid-cols-7" : "lg:grid-cols-6"} print:grid-cols-3`}>
           <Field label="Created (PKT)"><time dateTime={order.createdAt.toISOString()}>{orderDateFormat.format(order.createdAt)}</time></Field>
           <Field label="Last updated (PKT)"><time dateTime={order.updatedAt.toISOString()}>{orderDateFormat.format(order.updatedAt)}</time></Field>
           <Field label="Order status"><StatusBadge kind="order" status={order.status} /></Field>
-          <Field label="Payment status"><StatusBadge kind="payment" status={order.paymentStatus} /></Field>
+          {cod ? <>
+            <Field label="Customer collection"><strong>{cod.collection}</strong></Field>
+            <Field label="COD settlement"><strong>{cod.settlement}</strong></Field>
+          </> : <Field label="Payment status"><StatusBadge kind="payment" status={order.paymentStatus} /></Field>}
           <Field label="Payment method">{method}</Field>
           <Field label="Order total"><strong>{money(order.total)}</strong></Field>
         </dl>
@@ -186,30 +189,35 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           )}
         </section>
       )}
-      {settlement && <section className={card} aria-labelledby="settlement-heading">
+      {cod && <section className={card} aria-labelledby="settlement-heading">
         <h2 id="settlement-heading" className={heading}>COD settlement</h2>
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge kind="order" status={order.status} />
-          <strong className={settlement.summary === "Amounts match" ? "text-green-800" : "text-amber-900"}>{settlement.summary}</strong>
-        </div>
-        <dl className="my-4 grid gap-3 sm:grid-cols-3">
-          <Field label="Expected COD collection">{money(order.total)}</Field>
-          <Field label="Checkout delivery fee">{money(order.deliveryFee)}</Field>
-          <Field label="Expected remittance">{settlement.remittance === null ? "Awaiting collection and withheld fee" :
-            settlement.remittance.lt(0) ? "Needs review" : pkr(settlement.remittance)}</Field>
+        <dl className="grid gap-4 tabular-nums sm:grid-cols-3">
+          <Field label="Order total">{money(order.total)}</Field>
+          <Field label="Customer delivery fee">{money(order.deliveryFee)}</Field>
+          <Field label="Recorded customer collection">{recordedAmount(order.codCollected)}</Field>
+          <Field label="Actual delivery partner cost">{recordedAmount(order.actualDeliveryCost)}</Field>
+          <Field label="Withheld by delivery partner">{recordedAmount(order.courierWithheld)}</Field>
+          <Field label="Separately billed delivery cost">{cod.separatelyBilled === null ? "Undetermined" : money(cod.separatelyBilled)}</Field>
+          <Field label="Expected remittance">{cod.unpaidCancellation ? "Not applicable" :
+            cod.remittance === null ? "Undetermined" : money(cod.remittance)}</Field>
+          <Field label="Cumulative amount received">{recordedAmount(order.payoutReceived)}</Field>
+          <Field label={cod.balance?.lt(0) ? "Excess remittance" : "Outstanding remittance"}>
+            <strong>{cod.unpaidCancellation ? "Not applicable" : cod.balance === null ? "Undetermined" : money(cod.balance.abs())}</strong>
+          </Field>
         </dl>
-        {settlement.review.map(text => <p key={text} className="font-medium text-red-800">{text}</p>)}
-        {settlement.payout && <p className="font-semibold">{settlement.payout}</p>}
-        {settlement.missing.length > 0 && <p className="text-sm text-gray-600">Unrecorded · {settlement.missing.map(field => settlementLabels[field]).join(", ")}</p>}
-        {order.actualDeliveryCost && <p className="text-sm">Delivery {order.deliveryFee.lt(order.actualDeliveryCost) ? "loss" : "margin"} · {money(order.deliveryFee.minus(order.actualDeliveryCost).abs())}</p>}
-        <SettlementForm key={order.settlementRevision} id={order.id} revision={order.settlementRevision} amounts={settlementSnapshot(order)} />
+        {cod.review.length > 0 && <ul aria-label="Settlement issues" className="mt-4 space-y-1 rounded-lg bg-amber-50 p-3 font-medium text-amber-900">
+          {cod.review.map(issue => <li key={issue}>{issue}</li>)}
+        </ul>}
+        {cod.editable && order.actualDeliveryCost !== null && <p className="mt-4 text-sm">Delivery {order.deliveryFee.lt(order.actualDeliveryCost) ? "loss" : "margin"} · {money(order.deliveryFee.minus(order.actualDeliveryCost).abs())}</p>}
+        {cod.editable && <SettlementForm key={order.settlementRevision} id={order.id} revision={order.settlementRevision} amounts={settlementSnapshot(order)} />}
         {order.settlementHistory.length > 0 && <details className="mt-4"><summary className="cursor-pointer font-semibold">Settlement history</summary>
+          <p className="mt-2 text-xs text-gray-600">Edit dates show when figures were recorded. Collection, receipt, and charge dates are unavailable.</p>
           <ol className="mt-2 space-y-3">{order.settlementHistory.map(change => <li key={change.revision}>
-            <strong>{change.admin.name}</strong> · {orderDateFormat.format(change.createdAt)} PKT
+            <strong>{change.admin.name}</strong> · Edited <time dateTime={change.createdAt.toISOString()}>{orderDateFormat.format(change.createdAt)} PKT</time>
             {settlementFields.map(field => {
               const before = change.before as Record<string, string | null>;
               const after = change.after as Record<string, string | null>;
-              return before[field] !== after[field] && <p key={field}>{settlementLabels[field]} · {before[field] ?? "Unrecorded"} → {after[field] ?? "Unrecorded"} PKR</p>;
+              return before[field] !== after[field] && <p key={field}>{settlementLabels[field]} · {before[field] === null ? "Unrecorded" : `${before[field]} PKR`} → {after[field] === null ? "Unrecorded" : `${after[field]} PKR`}</p>;
             })}
           </li>)}</ol>
         </details>}
@@ -261,10 +269,10 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
           </section>
           <section className={`${card} print:break-inside-avoid`}>
             <h2 className={heading}>Financial summary</h2>
-            <dl className="mb-4 grid grid-cols-2 gap-3 border-b pb-4">
+            {!cod && <dl className="mb-4 grid grid-cols-2 gap-3 border-b pb-4">
               <Field label="Payment method">{method}</Field>
               <Field label="Payment status"><StatusBadge kind="payment" status={order.paymentStatus} /></Field>
-            </dl>
+            </dl>}
             <dl className="space-y-2 tabular-nums">
               {[["Currency", order.currency], ["Subtotal", money(order.subtotal)], ["Delivery fee", money(order.deliveryFee)], ["Total", money(order.total)]].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 last:border-t last:pt-3 last:font-bold"><dt>{label}</dt><dd>{value}</dd></div>
@@ -312,7 +320,7 @@ function OrderSummary({ order }: { order: NonNullable<Awaited<ReturnType<typeof 
             <h2 className={heading}>Delivery information</h2>
             <address className="mb-3 whitespace-pre-wrap not-italic">{address}</address>
             <CopyButton label="Copy address" value={address} />
-            {!settlement && <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>}
+            {!cod?.editable && <DeliveryExpense key={order.actualDeliveryCost?.toString()} id={order.id} fee={order.deliveryFee.toString()} cost={order.actualDeliveryCost?.toString() ?? null}/>}
             {order.deliveryInstructions && <div className="mt-4 border-t pt-3"><h3 className="mb-1 font-medium">Delivery instructions</h3><p className="whitespace-pre-wrap">{order.deliveryInstructions}</p></div>}
           </section>
         </aside>

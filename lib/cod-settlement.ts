@@ -1,5 +1,5 @@
 import { Prisma } from "@/app/generated/prisma/client";
-import type { OrderStatus } from "@/app/generated/prisma/enums";
+import type { OrderStatus, PaymentMethod, PaymentStatus } from "@/app/generated/prisma/enums";
 import { settlementFields, settlementLabels, type SettlementField } from "./settlement-fields";
 import { formatPrice } from "./format-price";
 
@@ -7,6 +7,11 @@ export const settlementStatuses: OrderStatus[] = [
   "SHIPPED", "ATTEMPT_FAILED", "REDELIVERY_SCHEDULED", "RETURN_IN_TRANSIT", "RETURNED", "DELIVERED",
 ];
 export const settlementScope = { paymentMethod: "COD", currency: "PKR", status: { in: settlementStatuses } } as const;
+export const codSettlementStatuses = [
+  "Undetermined", "Awaiting remittance", "Partially settled", "Fully settled",
+  "No remittance due", "Over-remitted", "Needs review",
+] as const;
+export type CodSettlementStatus = typeof codSettlementStatuses[number];
 
 export type SettlementAmounts = Record<SettlementField, Prisma.Decimal | null>;
 export const settlementSelect = { codCollected: true, actualDeliveryCost: true, courierWithheld: true, payoutReceived: true } as const;
@@ -33,26 +38,75 @@ export function settlementSnapshot(amounts: SettlementAmounts) {
 
 export const money = (value: Prisma.Decimal) => formatPrice(value.toNumber(), 2);
 
-export function reconcile(status: OrderStatus, expected: Prisma.Decimal, amounts: SettlementAmounts) {
-  const { codCollected, courierWithheld, payoutReceived } = amounts;
-  const missing = settlementFields.filter(field => amounts[field] === null);
-  const remittance = codCollected && courierWithheld ? codCollected.minus(courierWithheld) : null;
+type SettlementOrder = SettlementAmounts & {
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  currency: string;
+  total: Prisma.Decimal;
+};
+
+function collectionStatus(collected: Prisma.Decimal | null, total: Prisma.Decimal) {
+  if (collected === null) return "Collection unrecorded";
+  if (collected.isZero()) return "Zero collected";
+  if (collected.lt(total)) return "Partially collected";
+  if (collected.eq(total)) return "Paid in full";
+  return "Collection overage";
+}
+
+function remittanceStatus(balance: Prisma.Decimal | null, received: Prisma.Decimal | null): CodSettlementStatus {
+  if (balance === null) return "Undetermined";
+  if (balance.lt(0)) return "Over-remitted";
+  if (balance.isZero()) return received?.isZero() ? "No remittance due" : "Fully settled";
+  return received?.isZero() ? "Awaiting remittance" : "Partially settled";
+}
+
+export function reconcile(order: SettlementOrder) {
+  if (order.paymentMethod !== settlementScope.paymentMethod || order.currency !== settlementScope.currency) return null;
+
+  const { status, paymentStatus, total, codCollected, actualDeliveryCost, courierWithheld, payoutReceived } = order;
+  const collection = collectionStatus(codCollected, total);
+  const netCollection = codCollected !== null && courierWithheld !== null ? codCollected.minus(courierWithheld) : null;
+  const withheldExceedsCollection = netCollection?.lt(0);
+  const remittance = withheldExceedsCollection ? null : netCollection;
+  const balance = remittance !== null && payoutReceived !== null ? remittance.minus(payoutReceived) : null;
+  const billedPortion = actualDeliveryCost !== null && courierWithheld !== null
+    ? actualDeliveryCost.minus(courierWithheld) : null;
+  const withheldExceedsCost = billedPortion?.lt(0);
+  const unsupportedPayment = paymentStatus === "PAID"
+    ? collection !== "Paid in full" && collection !== "Collection overage"
+    : paymentStatus !== "PENDING";
+  const cancelled = status === "CANCELLED";
+  const cancellationConflict = cancelled && (unsupportedPayment || paymentStatus === "PAID" ||
+    [codCollected, courierWithheld, payoutReceived].some(amount => amount?.gt(0)));
   const review: string[] = [];
-  if (status === "DELIVERED" && codCollected && !codCollected.eq(expected)) {
-    const difference = codCollected.minus(expected);
+  if (status === "DELIVERED" && codCollected !== null && !codCollected.eq(total)) {
+    const difference = codCollected.minus(total);
     review.push(`Collection ${difference.isNegative() ? "shortfall" : "overage"} · ${money(difference.abs())}`);
   }
-  if (status === "RETURNED" && codCollected?.gt(0)) review.push(`Customer collection on returned parcel · ${money(codCollected)}`);
-  if (remittance?.lt(0)) review.push(`Withheld fee exceeds collection by ${money(remittance.abs())}`);
-  const balance = remittance && remittance.gte(0) && payoutReceived ? remittance.minus(payoutReceived) : null;
-  if (balance?.lt(0)) review.push(`Payout exceeds expected remittance by ${money(balance.abs())}`);
-  let payout: string | undefined;
-  if (balance?.gt(0)) payout = `${payoutReceived?.isZero() ? "Payout outstanding" : "Partial payout"} · ${money(balance)} due`;
-  else if (balance?.isZero()) payout = remittance?.isZero() ? "No payout due" : "Payout matches";
-  let summary = "Amounts match";
-  if (review.length) summary = "Needs review";
-  else if (balance?.gt(0)) summary = "Payout due";
-  else if (missing.length) summary = "Figures missing";
-  else if (status !== "RETURNED" && status !== "DELIVERED") summary = "Awaiting delivery outcome";
-  return { review, payout, summary, missing, remittance };
+  if ((status === "RETURNED" || status === "RETURN_IN_TRANSIT") && codCollected?.gt(0)) {
+    review.push(`Customer collection on returned parcel · ${money(codCollected)}`);
+  }
+  if (cancellationConflict) review.push("Cancelled order has conflicting payment or settlement records.");
+  if (unsupportedPayment) review.push(`Recorded payment status ${paymentStatus.toLowerCase()} needs supporting COD records.`);
+  if (withheldExceedsCollection && netCollection) review.push(`Withheld fee exceeds collection by ${money(netCollection.abs())}`);
+  if (withheldExceedsCost && billedPortion) review.push(`Withheld fee exceeds carrier cost by ${money(billedPortion.abs())}`);
+
+  const unpaidCancellation = cancelled && !cancellationConflict;
+  const invalidWithholding = Boolean(withheldExceedsCollection || withheldExceedsCost);
+  const settlement: CodSettlementStatus = unpaidCancellation ? "No remittance due"
+    : cancellationConflict || invalidWithholding ? "Needs review"
+    : remittanceStatus(balance, payoutReceived);
+
+  return {
+    collection: unpaidCancellation ? "Cancelled unpaid" : collection,
+    settlement,
+    remittance,
+    balance,
+    separatelyBilled: withheldExceedsCost ? null : billedPortion,
+    review,
+    invalidWithholding,
+    unpaidCancellation,
+    editable: settlementStatuses.includes(status),
+  };
 }

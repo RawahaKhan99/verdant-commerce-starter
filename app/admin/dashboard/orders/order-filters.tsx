@@ -9,7 +9,7 @@ const resetClass = "rounded text-sm font-medium text-green-800 underline-offset-
 export default function OrderFilters({ criteria }: { criteria: OrderQuery }) {
   const filters = [
     { name: "status", label: "Order status", value: criteria.status, labels: orderStatusLabels },
-    { name: "paymentStatus", label: "Payment status", value: criteria.paymentStatus, labels: paymentStatusLabels },
+    { name: "paymentStatus", label: "Recorded payment status", value: criteria.paymentStatus, labels: paymentStatusLabels },
     { name: "paymentMethod", label: "Payment method", value: criteria.paymentMethod, labels: paymentMethodLabels },
   ];
   const activeFilterCount = filters.filter(({ value }) => value !== undefined).length;

@@ -103,12 +103,15 @@ test("admin order listing through the built Next.js application", { timeout: 120
   assert.doesNotMatch(newest, /03001234987|03110000000|Private (?:checkout|seed) address|private-buyer@example\.test/);
   const checkoutRow = newest.match(/<tbody[^>]*>(<tr[^>]*>[\s\S]*?<\/tr>)/)?.[1];
   assert.ok(checkoutRow);
-  const [, timestamp, total, status, method, payment, units] = rowValues(checkoutRow);
+  const [, timestamp, total, status, method, collection, settlement, units] = rowValues(checkoutRow);
   const expectedTime = new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" }).format(saved.createdAt);
   assert.equal(timestamp, expectedTime);
   assert.ok(checkoutRow.includes(`dateTime="${saved.createdAt.toISOString()}"`));
   assert.match(total, /^(?:Rs\.?|PKR)\s?1,542\.15$/);
-  assert.deepEqual([status, method, payment, units], ["Pending", "Cash on Delivery", "Pending", String(saved.quantity)]);
+  assert.deepEqual([status, method, collection, settlement, units],
+    ["Pending", "Cash on Delivery", "Collection unrecorded", "Undetermined", String(saved.quantity)]);
+  const refundedRow = newest.match(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?VC-FIXTURE-29<\/a>(?:(?!<\/tr>)[\s\S])*?<\/tr>/)?.[0];
+  assert.deepEqual(rowValues(refundedRow).slice(3, 7), ["Cancelled", "Online", "Refunded", "—"]);
   const orderId = (await db.query('SELECT id FROM "Order" WHERE "orderNumber" = $1', [orderNumber])).rows[0].id;
   assert.equal(checkoutRow.split(`href="${ordersPath}/${orderId}"`).length - 1, 2, "Number and View link to the database ID");
 

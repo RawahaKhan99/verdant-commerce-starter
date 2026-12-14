@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { orderDateFormat, paymentMethodLabels, StatusBadge } from "@/components/order-presentation";
+import { money as pkr, reconcile } from "@/lib/cod-settlement";
 import { formatPrice } from "@/lib/format-price";
 import {
   ORDERS_PATH, ordersHref,
@@ -46,23 +47,25 @@ export default function OrderTable({ listing, criteria }: { listing: OrderListin
       </div>
 
       <div tabIndex={0} role="region" aria-label="Scrollable orders table" className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-green-800">
-        <table className="w-full min-w-[64rem] table-fixed text-left text-sm" aria-labelledby="order-results">
+        <table className="w-full min-w-[72rem] table-fixed text-left text-sm" aria-labelledby="order-results">
           <thead className="border-b bg-gray-50 text-gray-600">
             <tr>
-              <th scope="col" className={`w-[16%] ${cellClass} font-semibold`}>Order number</th>
-              <th scope="col" className={`w-[16%] ${cellClass} font-semibold`}>Customer</th>
+              <th scope="col" className={`w-[13%] ${cellClass} font-semibold`}>Order number</th>
+              <th scope="col" className={`w-[12%] ${cellClass} font-semibold`}>Customer</th>
               <th scope="col" className={`w-[13%] ${cellClass} font-semibold`}>Date and time <span className="block text-xs font-normal">PKT</span></th>
-              <th scope="col" className={`w-[11%] ${cellClass} text-right font-semibold`}>Total (PKR)</th>
+              <th scope="col" className={`w-[9%] ${cellClass} text-right font-semibold`}>Total (PKR)</th>
               <th scope="col" className={`w-[10%] ${cellClass} font-semibold`}>Order status</th>
-              <th scope="col" className={`w-[12%] ${cellClass} font-semibold`}>Payment method</th>
-              <th scope="col" className={`w-[10%] ${cellClass} font-semibold`}>Payment status</th>
-              <th scope="col" className={`w-[6%] ${cellClass} text-right font-semibold`}><span title="Total units purchased">Items</span></th>
-              <th scope="col" className={`w-[6%] ${cellClass} text-right font-semibold`}>Action</th>
+              <th scope="col" className={`w-[10%] ${cellClass} font-semibold`}>Payment method</th>
+              <th scope="col" className={`w-[12%] ${cellClass} font-semibold`}>Collection / payment</th>
+              <th scope="col" className={`w-[12%] ${cellClass} font-semibold`}>COD settlement</th>
+              <th scope="col" className={`w-[4%] ${cellClass} text-right font-semibold`}><span title="Total units purchased">Items</span></th>
+              <th scope="col" className={`w-[5%] ${cellClass} text-right font-semibold`}>Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">
             {orders.map((order) => {
               const href = ordersHref({ ...criteria, page: currentPage }, order.id);
+              const cod = reconcile(order);
               return (
               <tr key={order.id} className="hover:bg-gray-50">
                 <th scope="row" className={`${cellClass} font-semibold text-gray-800 [overflow-wrap:anywhere]`}><Link href={href} prefetch={false} className={`rounded text-green-800 hover:underline ${focusClass}`}>{order.orderNumber}</Link></th>
@@ -71,7 +74,18 @@ export default function OrderTable({ listing, criteria }: { listing: OrderListin
                 <td className={`${cellClass} text-right font-medium tabular-nums`}>{formatPrice(Number(order.total), 2)}</td>
                 <td className={cellClass}><StatusBadge kind="order" status={order.status} /></td>
                 <td className={cellClass}>{paymentMethodLabels[order.paymentMethod]}</td>
-                <td className={cellClass}><StatusBadge kind="payment" status={order.paymentStatus} /></td>
+                <td className={cellClass}>{cod ? <>
+                  <p className="font-medium">{cod.collection}</p>
+                  {order.codCollected !== null && <p className="text-xs tabular-nums">{pkr(order.codCollected)}</p>}
+                </> : <StatusBadge kind="payment" status={order.paymentStatus} />}</td>
+                <td className={cellClass}>{cod ? <>
+                  <p className="font-medium">{cod.settlement}</p>
+                  {order.payoutReceived !== null && <p className="text-xs tabular-nums">{pkr(order.payoutReceived)} received</p>}
+                  {cod.balance !== null && !cod.balance.isZero() && <p className="text-xs tabular-nums">
+                    {pkr(cod.balance.abs())} {cod.balance.lt(0) ? "excess" : "due"}
+                  </p>}
+                  {cod.review.length > 0 && cod.settlement !== "Needs review" && <p className="text-xs font-medium text-amber-900">Needs review</p>}
+                </> : <span aria-label="Not applicable">—</span>}</td>
                 <td className={`${cellClass} text-right tabular-nums`}>{numberFormat.format(order.itemCount)}</td>
                 <td className={`${cellClass} text-right`}>
                   <Link href={href} prefetch={false} aria-label={`View order ${order.orderNumber}`} className={`rounded font-medium text-green-800 hover:underline ${focusClass}`}>View</Link>

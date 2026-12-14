@@ -15,7 +15,7 @@ export function SiteFooter() {
           </div>
           <div className="footer-links">
             <div className="footer-column"><h3>Explore</h3><Link href="/#shop">Shop all</Link><Link href="/#collections">Collections</Link><Link href="/#our-story">Our story</Link></div>
-            <div className="footer-column"><h3>Help</h3><Link href="/order-confirmation" prefetch={false}>Track latest order</Link><Link href="/#newsletter">Contact us</Link><Link href="/#newsletter">Delivery information</Link><Link href="/#newsletter">Returns & refunds</Link></div>
+            <div className="footer-column"><h3>Help</h3><Link href="/order-confirmation" prefetch={false}>Track latest order</Link></div>
             <div className="footer-column"><h3>Follow along</h3><a href="https://www.instagram.com/" target="_blank" rel="noreferrer">Instagram <ArrowUpRight size={11} style={{ display: "inline" }} /></a><Link href="/#newsletter">Our journal</Link></div>
           </div>
         </div>

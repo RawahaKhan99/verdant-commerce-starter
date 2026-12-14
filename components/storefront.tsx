@@ -82,8 +82,8 @@ export function Storefront() {
           </div>
           <div className="trust-strip" aria-label="Store highlights">
             <div className="trust-item"><PackageCheck size={19} /><span>Thoughtfully selected</span></div>
-            <div className="trust-item"><Truck size={19} /><span>Delivery across Pakistan</span></div>
-            <div className="trust-item"><ShieldCheck size={19} /><span>Clear, helpful support</span></div>
+            <div className="trust-item"><Truck size={19} /><span>Delivery in selected areas</span></div>
+            <div className="trust-item"><ShieldCheck size={19} /><span>Cash on delivery</span></div>
           </div>
         </div>
       </section>
